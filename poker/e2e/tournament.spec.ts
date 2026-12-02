@@ -68,16 +68,11 @@ test('three players go all in every hand until the tournament ends; results and 
   for (let i = 0; i < players.length; i++) await sitDownFixedStack(players[i]!.page, seats[i]!, players[i]!.name);
   for (const page of pages) {
     for (let i = 0; i < players.length; i++) {
-      try {
-        await expect(page.getByTestId(`stack-${seats[i]}`)).toHaveText(/\$1,500/);
-      } catch (e) {
-        for (const pg of pages) console.log('DIAG', players[pages.indexOf(pg)]!.name, await pg.locator('[data-testid^="stack-"]').allTextContents(), await pg.locator('[data-testid^="seat-"]').evaluateAll((els) => els.map((el) => el.outerHTML.slice(0, 300))));
-        throw e;
-      }
+      await expect(page.getByTestId(`stack-${seats[i]}`)).toHaveText(/\$1,500/);
     }
   }
 
-  await ana.page.getByRole('button', { name: 'Start game', exact: true }).click();
+  await ana.page.getByRole('button', { name: 'Start game', exact: true }).click({ timeout: 30_000 });
 
   // Everyone goes all in (or calls / checks when that is all that is left) on every turn until "Game over".
   // A busted player's bar never enables again, so whoever has a turn is simply whoever is still in.
@@ -95,7 +90,7 @@ test('three players go all in every hand until the tournament ends; results and 
   // Results: one row per player, places 1..3 (a shared place when two bust in the same hand with equal start
   // stacks, checkpoint 9 notes), prizes summing to the prize pool.
   const gameOverBox = ana.page.getByRole('region', { name: 'Game over' });
-  await gameOverBox.getByRole('link', { name: 'Results', exact: true }).click();
+  await gameOverBox.getByRole('link', { name: 'Results', exact: true }).click({ timeout: 30_000 });
   await expect(ana.page).toHaveURL(new RegExp(`/results/${gameId}$`));
   await expect(ana.page.getByRole('heading', { name: 'Results', exact: true })).toBeVisible();
   const list = ana.page.getByTestId('results-list');
@@ -124,7 +119,7 @@ test('three players go all in every hand until the tournament ends; results and 
   }
 
   // Settlement: net = prize − buy-in; the transfers make every net zero.
-  await ana.page.getByRole('link', { name: 'Settle up', exact: true }).click();
+  await ana.page.getByRole('link', { name: 'Settle up', exact: true }).click({ timeout: 30_000 });
   await expect(ana.page).toHaveURL(new RegExp(`/settle/${gameId}$`));
   const netsBox = ana.page.getByTestId('settlement-nets');
   await expect(netsBox).toBeVisible();

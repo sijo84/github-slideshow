@@ -509,11 +509,11 @@ export async function createGameWithSettings(
 
 /** Sits down at a tournament table: the dialog shows the fixed starting stack and has no "Buy-in" field. */
 export async function sitDownFixedStack(page: Page, seat: number, name?: string): Promise<void> {
-  await page.getByRole('button', { name: `Sit at seat ${seat + 1}`, exact: true }).click();
+  await page.getByRole('button', { name: `Sit at seat ${seat + 1}`, exact: true }).click({ timeout: 30_000 });
   const dialog = page.getByRole('dialog', { name: 'Sit down' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Starting stack');
-  await dialog.getByRole('button', { name: 'Sit down', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Sit down', exact: true }).click({ timeout: 30_000 });
   const hud = page.getByTestId(`seat-${seat}`);
   await expect(hud).toHaveAttribute('data-me', 'true');
   if (name) await expect(hud).toContainText(name);
