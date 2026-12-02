@@ -10,15 +10,16 @@ import { useTween, useTweenedPosition } from '../anim/tween.js';
 import { chipLabel, chipMotion } from './chipMotion.js';
 import { DomAnchor } from './DomAnchor.js';
 import { CHIP_DENOMS, chipStacks } from './chipStacks.js';
+import { CHIP_HEIGHT as LAYOUT_CHIP_HEIGHT, CHIP_RADIUS as LAYOUT_CHIP_RADIUS, CHIP_STACK_SPACING, potLabelAnchor, potLabelBelow, potStackOffset } from './layout.js';
 import { useScene } from './sceneContext.js';
 import { useTable } from './storeContext.js';
 import type { ChipEntity } from './types.js';
 import './chips.css';
 
-export const CHIP_RADIUS = 0.13;
-export const CHIP_HEIGHT = 0.026;
+export const CHIP_RADIUS = LAYOUT_CHIP_RADIUS;
+export const CHIP_HEIGHT = LAYOUT_CHIP_HEIGHT;
 /** Centre-to-centre distance between neighbouring stacks. */
-export const STACK_SPACING = CHIP_RADIUS * 2 + 0.02;
+export const STACK_SPACING = CHIP_STACK_SPACING;
 /** Chips sit this far above the felt (the felt top is y = 0). */
 const FELT_Y = 0.005;
 
@@ -73,12 +74,27 @@ function ChipEntityView({ entity, bigBlind, kit }: { entity: ChipEntity; bigBlin
   });
   const stacks = useMemo(() => chipStacks(entity.amount, bigBlind), [entity.amount, bigBlind]);
   const label = chipLabel(entity);
-  const halfWidth = stacks.length > 0 ? stackOffsetX(stacks.length - 1, stacks.length) + CHIP_RADIUS : 0;
+  const potIndex = entity.id.startsWith('chips:pot:') ? Number(entity.id.slice('chips:pot:'.length)) : null;
+  const n = stacks.length;
+  // Pots: a compact cluster (at most three stacks across) with the label centred right above (or, in the row
+  // under the board, right below) its own chips. Everything else: one row with the label to its right.
+  const offset = (i: number): [number, number, number] => {
+    if (potIndex === null) return [stackOffsetX(i, n), 0, 0];
+    const [x, z] = potStackOffset(i, n);
+    return [x, 0, z];
+  };
+  const below = potIndex !== null && potLabelBelow(potIndex);
+  const halfWidth = n > 0 ? stackOffsetX(n - 1, n) + CHIP_RADIUS : 0;
+  const labelAt: [number, number, number] =
+    potIndex !== null
+      ? potLabelAnchor(n, Math.max(0, ...stacks.map((s) => s.count)), below)
+      : [halfWidth + 0.05, 0.03, 0];
+  const anchorClass = potIndex === null ? 'chip-anchor' : below ? 'chip-anchor chip-anchor--pot-below' : 'chip-anchor chip-anchor--pot';
 
   return (
     <group position={position} name={entity.id}>
       {stacks.map((stack, i) => (
-        <group key={`${stack.denom}:${i}`} position={[stackOffsetX(i, stacks.length), 0, 0]}>
+        <group key={`${stack.denom}:${i}`} position={offset(i)}>
           {Array.from({ length: stack.count }, (_, k) => (
             <mesh
               key={k}
@@ -92,10 +108,11 @@ function ChipEntityView({ entity, bigBlind, kit }: { entity: ChipEntity; bigBlin
         </group>
       ))}
       {label && (
-        // Anchored just right of the stacks; `.chip-anchor > .chip-label` shifts the pill so its left edge
-        // (not its centre) sits on that point, so it never covers the chips whatever its width.
-        <group position={[halfWidth + 0.05, 0.03, 0]}>
-          <DomAnchor zIndex={15} pointerEvents="none" className="chip-anchor">
+        // Bets: anchored just right of the stacks; `.chip-anchor > .chip-label` shifts the pill so its left edge
+        // (not its centre) sits on that point. Pots: anchored just past the cluster's far (near) edge; the pill
+        // moves up (down) so its bottom (top) edge sits there. Either way it never covers its own chips.
+        <group position={labelAt}>
+          <DomAnchor zIndex={15} pointerEvents="none" className={anchorClass}>
             <ChipAmountLabel id={entity.id} testId={label.testId} prefix={label.prefix} amount={entity.amount} />
           </DomAnchor>
         </group>

@@ -760,18 +760,65 @@ export function dataFromView(prev: TableData, view: TableView): TableData {
 }
 
 /**
- * `table:seats` rules. Name, avatar, `connected`, `sittingOut` and who sits where always come from the server.
+ * `table:seats` rules. Name, avatar, `connected`, `sittingOut` and who sits where always come from the server,
+ * except for the seats in `keep`.
  * - `keepAll` (steps queued, playing or a hand live on display): seats whose player is unchanged keep their
  *   displayed stack/bet/folded/allIn/hasCards/cardsVisible (the steps own them).
  * - `keepCards` (a finished hand still on display): they keep folded/hasCards/cardsVisible only.
  * - `server`: the server's values.
+ * - `keep`: seats kept exactly as displayed whatever the server says (a player of the displayed hand who has
+ *   already been stood up by the server stays on display until that hand's `handEnd` is consumed).
  */
-export function mergeSeats(displayed: SeatView[], server: SeatView[], mode: 'keepAll' | 'keepCards' | 'server'): SeatView[] {
-  return server.map((sv) => {
-    const d = displayed.find((x) => x.seat === sv.seat);
-    if (mode === 'server' || !d || d.playerId !== sv.playerId) return { ...sv };
-    const cardsPart = { folded: d.folded, hasCards: d.hasCards, cardsVisible: d.cardsVisible };
-    if (mode === 'keepCards') return { ...sv, ...cardsPart };
-    return { ...sv, ...cardsPart, stack: d.stack, bet: d.bet, allIn: d.allIn };
-  });
+export function mergeSeats(
+  displayed: SeatView[],
+  server: SeatView[],
+  mode: 'keepAll' | 'keepCards' | 'server',
+  keep: ReadonlySet<SeatIndex> = new Set(),
+): SeatView[] {
+  const merged = server
+    .filter((sv) => !keep.has(sv.seat))
+    .map((sv) => {
+      const d = displayed.find((x) => x.seat === sv.seat);
+      if (mode === 'server' || !d || d.playerId !== sv.playerId) return { ...sv };
+      const cardsPart = { folded: d.folded, hasCards: d.hasCards, cardsVisible: d.cardsVisible };
+      if (mode === 'keepCards') return { ...sv, ...cardsPart };
+      return { ...sv, ...cardsPart, stack: d.stack, bet: d.bet, allIn: d.allIn };
+    });
+  if (keep.size === 0) return merged;
+  const kept = displayed.filter((d) => keep.has(d.seat)).map((d) => ({ ...d }));
+  return [...merged, ...kept].sort((a, b) => a.seat - b.seat);
+}
+
+/** The players (seat → player id) dealt into the hands of the queued or playing `newHand` steps. */
+export function queuedHandPlayers(steps: (AnimStep | null)[]): Map<SeatIndex, string> {
+  const out = new Map<SeatIndex, string>();
+  for (const st of steps) {
+    if (st?.kind !== 'newHand') continue;
+    for (const e of st.events) if (e.type === 'handStarted') for (const p of e.seats) out.set(p.seat, p.playerId);
+  }
+  return out;
+}
+
+/** The players of a snapshot's hand on display (dealt in: cards, folded, all-in or a bet out). */
+export function viewHandPlayers(view: TableView): Map<SeatIndex, string> {
+  const out = new Map<SeatIndex, string>();
+  if (view.handId === null) return out;
+  for (const v of view.seats) {
+    if (v.hasCards || v.folded || v.allIn || v.bet > 0) out.set(v.seat, v.playerId);
+  }
+  return out;
+}
+
+/**
+ * The displayed seats that must stay as displayed: their displayed player is part of the hand on display
+ * (`handPlayers`) or of a queued hand, and the server no longer has that player in that seat.
+ */
+export function seatsToKeep(displayed: SeatView[], server: SeatView[], handPlayers: Map<SeatIndex, string>): Set<SeatIndex> {
+  const keep = new Set<SeatIndex>();
+  for (const d of displayed) {
+    if (handPlayers.get(d.seat) !== d.playerId) continue;
+    const sv = server.find((x) => x.seat === d.seat);
+    if (!sv || sv.playerId !== d.playerId) keep.add(d.seat);
+  }
+  return keep;
 }

@@ -871,7 +871,7 @@ describe('applySeats', () => {
     ]);
   });
 
-  it('while steps are queued, keeps the displayed numbers of unchanged players; joins, leaves and flags apply at once', () => {
+  it('while steps are queued, keeps the displayed numbers of unchanged players; joins and flags apply at once, a player of the hand stays until handEnd', () => {
     const store = freshStore();
     feed(store, hand1().sent);
     playAll(store);
@@ -894,8 +894,10 @@ describe('applySeats', () => {
     expect(s.seats.map((v) => v.seat)).toEqual([0, 1, 2, 3]);
     expect(s.seats[0]).toMatchObject({ stack: shown[0]!.stack, bet: shown[0]!.bet, hasCards: true, connected: false, sittingOut: true });
     expect(s.seats[1]).toMatchObject({ stack: shown[1]!.stack, bet: shown[1]!.bet, hasCards: true });
-    expect(s.seats[2]).toEqual(replaced);
+    expect(s.seats[2]).toEqual(shown[2]); // Cy is in the hand on display: replaced only once handEnd is consumed
     expect(s.seats[3]).toEqual(newcomer);
+    store.getState().flush();
+    expect(store.getState().seats[2]).toEqual(replaced);
   });
 
   it('after a finished hand, takes stacks from the server but keeps the cards on display', () => {
@@ -907,6 +909,102 @@ describe('applySeats', () => {
     expect(s.seats.map((v) => v.stack)).toEqual([2000, 995, 920]);
     expect(s.seats[0]!.hasCards).toBe(true);
     expect(s.seats[0]!.cardsVisible).toEqual(parseCards('Kh Kd'));
+  });
+
+  /** Plays queued steps until (not including) the first step of `kind`; returns that step. */
+  function playUntil(store: StoreApi<TableState>, kind: StepKind): AnimStep {
+    for (;;) {
+      const head = store.getState().queue[0];
+      if (!head) throw new Error(`no ${kind} step queued`);
+      if (head.kind === kind) return head;
+      store.getState().begin(head.id);
+      store.getState().consume(head.id);
+    }
+  }
+
+  it('a player who busts in an all-in stays on display until the handEnd step is consumed', () => {
+    const store = freshStore();
+    const h1 = hand1();
+    feed(store, h1.sent);
+    store.getState().flush();
+    const h2 = hand2(h1.final);
+    expect(h2.final[1]).toBe(0); // Bo busts
+    feed(store, h2.sent);
+    playUntil(store, 'equity');
+    const shown = store.getState().seats.find((v) => v.seat === 1)!;
+    expect(shown).toMatchObject({ playerId: PID[1], name: 'Bo', allIn: true, hasCards: true });
+    // The server stands Bo up at once: the seats message arrives while the runout is still queued.
+    store.getState().applySeats([seatView(0, h2.final[0]!), seatView(2, h2.final[2]!)]);
+    let bo = store.getState().seats.find((v) => v.seat === 1);
+    expect(bo).toEqual(shown);
+    const handEnd = playUntil(store, 'handEnd');
+    bo = store.getState().seats.find((v) => v.seat === 1);
+    expect(bo).toMatchObject({ playerId: PID[1], name: 'Bo' });
+    const log = store.getState().handLog.map((l) => l.text);
+    expect(log).toContain('Bo mucks');
+    expect(log.some((t) => t.startsWith('Seat 2'))).toBe(false);
+    store.getState().begin(handEnd.id);
+    expect(store.getState().seats.some((v) => v.seat === 1)).toBe(true);
+    store.getState().consume(handEnd.id);
+    const s = store.getState();
+    expect(s.seats.map((v) => v.seat)).toEqual([0, 2]);
+    expect(s.seats.map((v) => v.stack)).toEqual([h2.final[0], h2.final[2]]);
+  });
+
+  it('flush() applies the remembered seats the same way; applyView drops them', () => {
+    const store = freshStore();
+    const h1 = hand1();
+    feed(store, h1.sent);
+    store.getState().flush();
+    const h2 = hand2(h1.final);
+    feed(store, h2.sent);
+    playUntil(store, 'equity');
+    store.getState().applySeats([seatView(0, h2.final[0]!), seatView(2, h2.final[2]!)]);
+    expect(store.getState().seats.some((v) => v.seat === 1)).toBe(true);
+    store.getState().flush();
+    expect(store.getState().seats.map((v) => v.seat)).toEqual([0, 2]);
+
+    const again = freshStore();
+    feed(again, h1.sent);
+    again.getState().flush();
+    feed(again, h2.sent);
+    playUntil(again, 'equity');
+    again.getState().applySeats([seatView(0, h2.final[0]!), seatView(2, h2.final[2]!)]);
+    again.getState().applyView(waitingView([240, 0, 2760]));
+    again.getState().flush();
+    expect(again.getState().seats.map((v) => v.seat)).toEqual([0, 1, 2]);
+  });
+
+  it('my seat stays mine on display until handEnd when I bust', () => {
+    const store = createTableStore();
+    store.setState({ myPlayerId: PID[1]! });
+    store.getState().applyView({ ...waitingView(), mySeat: 1 });
+    const h1 = hand1();
+    feed(store, h1.sent);
+    store.getState().flush();
+    const h2 = hand2(h1.final);
+    feed(store, h2.sent);
+    playUntil(store, 'equity');
+    store.getState().applySeats([seatView(0, h2.final[0]!), seatView(2, h2.final[2]!)]);
+    expect(store.getState().mySeat).toBe(1);
+    const handEnd = playUntil(store, 'handEnd');
+    expect(store.getState().mySeat).toBe(1);
+    store.getState().begin(handEnd.id);
+    store.getState().consume(handEnd.id);
+    expect(store.getState().mySeat).toBeNull();
+  });
+
+  it('seats not in the displayed hand update at once while a hand plays', () => {
+    const store = freshStore();
+    const h1 = hand1();
+    feed(store, h1.sent);
+    store.getState().flush();
+    feed(store, hand2(h1.final).sent);
+    playUntil(store, 'equity');
+    const newcomer: SeatView = { ...seatView(4, 700), playerId: '00000000-0000-4000-8000-000000000004', name: 'Flo' };
+    store.getState().applySeats([seatView(0, 1), seatView(1, 0), seatView(2, 1), newcomer]);
+    expect(store.getState().seats.map((v) => v.seat)).toEqual([0, 1, 2, 4]);
+    expect(store.getState().seats.find((v) => v.seat === 4)).toEqual(newcomer);
   });
 });
 
@@ -926,7 +1024,11 @@ describe('my seat from my player id', () => {
     store.getState().setMyEquity({ win: 0.3, tie: 0 });
     store.setState({ legal: { seat: 2, canFold: true, canCheck: false, callAmount: 10, canBet: false, canRaise: true, minTo: 20, maxTo: 1000 } });
     store.getState().applySeats([seatView(0, 1000), seatView(1, 1000)]);
+    // I am in the hand on display: still seated there until its handEnd is consumed
+    expect(store.getState()).toMatchObject({ mySeat: 2, myHole: parseCards('As 4c') });
+    feed(store, hand1().sent.slice(8));
     const s = store.getState();
+    expect(s.seats.map((v) => v.seat)).toEqual([0, 1]);
     expect(s).toMatchObject({ mySeat: null, myHole: [], legal: null, myEquity: null });
   });
 
@@ -1175,8 +1277,8 @@ describe('connectTable', () => {
     expect(store.getState().status).toBe('paused');
     sock.fire('table:status', { gameId: OTHER_GAME, status: 'finished' });
     expect(store.getState().status).toBe('paused');
-    sock.fire('table:seats', { gameId: GAME, seats: [seatView(0, 1000)] });
-    expect(store.getState().seats).toHaveLength(1);
+    sock.fire('table:seats', { gameId: GAME, seats: [seatView(0, 1000, { connected: false }), seatView(1, 1000), seatView(2, 1000)] });
+    expect(store.getState().seats[0]!.connected).toBe(false);
     sock.fire('table:results', { gameId: GAME, results: [{ userId: PID[0], name: 'Ana', place: 1, prize: 0 }] });
     expect(store.getState().results).toHaveLength(1);
     sock.fire('chat:message', { gameId: GAME, id: 'x', playerId: PID[0], name: 'Ana', text: 'hello', at: 1 });

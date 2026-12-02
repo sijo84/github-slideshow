@@ -63,10 +63,19 @@
   gap: var(--space-2);
   margin-left: auto;
 }
+/* A checkbox row like theme.css .field.field-inline: box and text side by side, centred, --space-2 apart. */
 .table-option {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
   color: var(--text-muted);
   cursor: pointer;
   white-space: nowrap;
+}
+.table-option > input {
+  flex: none;
 }
 .table-confirm {
   display: inline-flex;

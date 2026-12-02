@@ -14,8 +14,9 @@
  *   centred on the seat), and nothing overlaps the board, pots, deck, muck, hole cards or other bets.
  *   test/layout.test.ts checks all of that.
  * - The five board cards form a centred row a little below the table centre (so the far seats' bets have room
- *   under their HUDs); pot 0 sits above the board and side pots fan out sideways from it (a second row, when
- *   there are more than five pots, sits below the board).
+ *   under their HUDs); pot 0 sits above the board with side pots 1 and 2 beside it, pots 3 and 4 sit in a row
+ *   below the board, and further pots take free spots on the felt (see POT_SLOTS). Each pot is a compact cluster
+ *   of stacks with its label centred just above (row under the board: just below) its own chips.
  * - The deck (dealer position) sits at the top centre of the felt; when an even seat count puts a seat at the
  *   very top, the scene moves the deck a little to the right of it (see `dealerPositionFor`).
  * - The muck sits left of the board, near the centre.
@@ -44,12 +45,14 @@ export const BET_FRACTION = 0.6;
 export const BOARD_SPACING = 0.62;
 /** z of the board row. */
 export const BOARD_Z = 0.45;
-/** Distance between pot stacks on x. */
-export const POT_SPACING = 0.72;
+/** Distance between pot centres on x. A pot is a compact cluster of chip stacks (at most 3 across, see
+ *  `potStackOffset`) with its two-line label centred just above it; this spacing keeps neighbouring pots and
+ *  their labels apart at 1280 px and at 390 px wide (test/layout.test.ts "pots"). */
+export const POT_SPACING = 1.55;
 /** z of the first pot row (above the board). */
 export const POT_Z = -0.15;
-/** z of the second pot row (pots 5 and up, below the board). */
-export const POT_Z_2 = 1.0;
+/** z of the second pot row (pots 3 and 4, below the board). */
+export const POT_Z_2 = 1.05;
 
 /** Camera tilt away from straight down, in degrees. */
 export const CAMERA_TILT_DEG = 35;
@@ -84,23 +87,28 @@ const BET_SPOTS: Readonly<Record<number, readonly (readonly [number, number])[]>
   2: [[0, 1.45], [0, -0.8]],
   3: [[0, 1.45], [-2.2, -0.7], [1.75, -0.9]],
   4: [[0, 1.45], [-2.5, 0], [0, -0.8], [2.45, 0]],
-  5: [[0, 1.45], [-2.4, 0.45], [-1.25, -1.2], [1.5, -0.4], [2.4, 0.45]],
+  5: [[0, 1.45], [-2.4, 0.45], [-1.25, -1.2], [2.0, -0.3], [2.4, 0.45]],
   6: [[0, 1.45], [-2.2, 0.7], [-2.2, -0.7], [0, -0.8], [1.75, -0.9], [2.1, 0.7]],
   7: [[0.05, 1.45], [-1.95, 0.9], [-2.5, -0.3], [-0.6, -1.3], [0.35, -0.65], [2.3, -0.45], [1.75, 1.05]],
   8: [[0, 1.5], [-1.8, 1.05], [-2.5, 0], [-1.75, -1.15], [-0.35, -0.8], [1, -1], [2.45, 0], [1.5, 1.05]],
   9: [[0, 1.5], [-1.7, 1.1], [-2.5, 0.25], [-2.2, -0.7], [-0.25, -1.25], [0.35, -0.65], [1.75, -0.9], [2.45, 0.25], [1.25, 1.1]],
 };
 
-/** [x, z] of the dealer button beside each seat's bet, toward the seat, clear of that seat's HUD. Same indexing. */
+/** [x, z] of the dealer button next to each seat, same indexing. Found by a search (see the file header) so that
+ *  it clears its own seat's HUD both on the desktop stage (912×513 px, ~127×146 px HUD) and on a phone (374×523 px
+ *  stage at 390 px wide, 72×32 px HUD with its chip row below), clears the bet labels and the pot labels, and sits
+ *  nearer its own seat than any other. Where the felt has no room (top seats) it sits on the rail beside the HUD.
+ *  With 7–9 seats a phone has no such spot for some seats; there the button may touch its HUD's edge and stays
+ *  visible because it is drawn above the HUDs (SeatHud.tsx). test/layout.test.ts checks all of that. */
 const BUTTON_SPOTS: Readonly<Record<number, readonly (readonly [number, number])[]>> = {
-  2: [[-0.5, 1.5], [-0.5, -0.85]],
-  3: [[-0.5, 1.5], [-2.5, -1.15], [2.35, -1.3]],
-  4: [[-0.5, 1.5], [-3.05, 0], [-0.5, -0.85], [2.8, 0.4]],
-  5: [[-0.5, 1.5], [-2.95, 0.5], [-1.4, -1.7], [1.35, -0.9], [2.8, 0.8]],
-  6: [[-0.5, 1.5], [-2.7, 0.95], [-2.5, -1.15], [-0.5, -0.85], [2.35, -1.3], [2.5, 1.05]],
-  7: [[-0.45, 1.5], [-2.45, 1.1], [-3.05, -0.3], [-0.75, -1.8], [0.75, -1.1], [2.7, -0.05], [2.15, 1.4]],
-  8: [[-0.5, 1.5], [-2.1, 1.45], [-3.05, 0], [-1.7, -1.65], [-0.85, -0.75], [1.55, -1.4], [2.8, 0.4], [1.9, 1.4]],
-  9: [[-0.5, 1.5], [-1.85, 1.6], [-3.05, 0.3], [-2.5, -1.15], [-0.35, -0.75], [-0.15, -0.75], [2.35, -1.3], [2.85, 0.6], [1.65, 1.45]],
+  2: [[-0.5, 1.5], [-1.4, -2.15]],
+  3: [[-0.5, 1.5], [-3.1, 0.3], [2.3, -1.6]],
+  4: [[-0.5, 1.5], [-2.9, -0.25], [-1.4, -2.15], [2.9, -0.65]],
+  5: [[-0.5, 1.5], [-2.65, 0.85], [-1.05, -2], [1.05, -2], [3.35, -0.2]],
+  6: [[-0.5, 1.5], [-2.45, 0.3], [-1.95, -2], [-1.4, -2.15], [1.95, -2], [2.35, 1.3]],
+  7: [[-0.45, 1.5], [-2.55, 0.7], [-2.75, -0.7], [-0.4, -2], [0.4, -2], [2.7, -0.05], [2, 1.65]],
+  8: [[-0.5, 1.5], [-2.3, 0.85], [-2.9, -0.25], [-1.6, -2], [1.4, -2.15], [1.55, -1.4], [2.8, 0.4], [1.7, 1.65]],
+  9: [[-0.5, 1.5], [-2.2, 0.85], [-3.05, 0.3], [-2.5, -1.15], [-0.35, -0.75], [-0.15, -0.75], [2.35, -1.3], [2.85, 0.6], [1.45, 1.7]],
 };
 
 function relSeat(seat: SeatIndex, n: number, mySeat: SeatIndex | null): number {
@@ -119,27 +127,73 @@ export function betPosition(seat: SeatIndex, maxSeats: number, mySeat: SeatIndex
   return spot(BET_SPOTS, seat, maxSeats, mySeat);
 }
 
-/** Where the dealer button sits when this seat has it: beside the bet, toward the seat. */
+/** Where the dealer button sits when this seat has it: next to the seat, clear of its HUD (see BUTTON_SPOTS). */
 export function buttonPosition(seat: SeatIndex, maxSeats: number, mySeat: SeatIndex | null): Vec3 {
   return spot(BUTTON_SPOTS, seat, maxSeats, mySeat);
 }
 
-/** Fan offset (in pot spacings) of pot `i` within a row: 0, −1, +1, −2, +2 … (or ±0.5, ±1.5 … for the second row). */
-function fanOffset(i: number, half: boolean): number {
-  if (half) {
-    const k = Math.floor(i / 2) + 0.5;
-    return i % 2 === 0 ? -k : k;
-  }
-  if (i === 0) return 0;
-  const k = Math.ceil(i / 2);
-  return i % 2 === 1 ? -k : k;
+/** Centre-to-centre distance between neighbouring chip stacks (two chip radii plus a small gap). */
+export const CHIP_STACK_SPACING = 0.28;
+/** Chip radius and the height of one chip (Chips.tsx draws them). */
+export const CHIP_RADIUS = 0.13;
+export const CHIP_HEIGHT = 0.026;
+
+/**
+ * [x, z] offset of stack `i` of `n` inside a pot: the stacks form a compact cluster, one row of up to three or
+ * (four to six stacks) two rows, so a pot is never wider than three stacks.
+ */
+export function potStackOffset(i: number, n: number): [number, number] {
+  const rows = n > 3 ? 2 : 1;
+  const perRow = Math.ceil(n / rows);
+  const row = Math.floor(i / perRow);
+  const inRow = row === rows - 1 ? n - perRow * (rows - 1) : perRow;
+  const col = i - row * perRow;
+  return [round((col - (inRow - 1) / 2) * CHIP_STACK_SPACING), round((row - (rows - 1) / 2) * CHIP_STACK_SPACING)];
 }
 
-/** Where pot `index` sits: pot 0 above the board centre, side pots fanning out sideways. */
+/**
+ * Where a pot's label is anchored, relative to the pot's position, for a pot of `n` stacks whose tallest stack
+ * has `tallest` chips: centred on x, at the far edge of the stack cluster and above its tallest stack, so a label
+ * whose bottom edge sits on this point is right above the chips on screen. With `below`, the point is just past
+ * the near edge on the felt instead, for a label whose top edge sits on it (right below the chips).
+ */
+export function potLabelAnchor(n: number, tallest: number, below = false): Vec3 {
+  const rows = n > 3 ? 2 : 1;
+  const edge = ((rows - 1) / 2) * CHIP_STACK_SPACING + CHIP_RADIUS;
+  if (below) return [0, 0, round(edge + 0.02)];
+  return [0, round(tallest * CHIP_HEIGHT + 0.02), round(-edge)];
+}
+
+/**
+ * Pot slots in order of pot index: [x, z, label below the chips]. Pots 0–2 sit in a row above the board (pot 0 at
+ * its centre, POT_SPACING apart, labels above the chips); pots 3 and 4 sit in a row under the board (labels below
+ * the chips, away from the board). Pots 5–7 (only possible with 7+ seats) go in the free spots left on the felt
+ * (found by a search, checked by test/layout.test.ts).
+ */
+const POT_SLOTS: readonly (readonly [number, number, boolean])[] = [
+  [0, POT_Z, false],
+  [-POT_SPACING, POT_Z, false],
+  [POT_SPACING, POT_Z, false],
+  [-POT_SPACING / 2, POT_Z_2, true],
+  [POT_SPACING / 2, POT_Z_2, true],
+  [-1.2, -1.35, false],
+  [2.7, -0.65, false],
+  [0.9, -1.45, false],
+];
+
+function potSlot(index: number): readonly [number, number, boolean] {
+  return POT_SLOTS[Math.min(POT_SLOTS.length - 1, Math.max(0, Math.floor(index)))]!;
+}
+
+/** Where pot `index` sits: pot 0 above the board centre, side pots beside it, then a row below the board. */
 export function potPosition(index: number): Vec3 {
-  const i = Math.max(0, Math.floor(index));
-  if (i < 5) return [round(fanOffset(i, false) * POT_SPACING), FELT_Y, POT_Z];
-  return [round(fanOffset(i - 5, true) * POT_SPACING), FELT_Y, POT_Z_2];
+  const [x, z] = potSlot(index);
+  return [round(x), FELT_Y, z];
+}
+
+/** Whether pot `index`'s label goes below its chips (the row under the board) instead of above them. */
+export function potLabelBelow(index: number): boolean {
+  return potSlot(index)[2];
 }
 
 /** Where board card `index` (0..4) sits: a centred row. */
@@ -156,7 +210,7 @@ export function dealerPositionFor(maxSeats: number): Vec3 {
 }
 
 /** The muck: left of the board, near the centre. */
-export const muckPosition: Vec3 = [-1.95, FELT_Y, -0.2];
+export const muckPosition: Vec3 = [-2.05, FELT_Y, -0.25];
 
 export function makeScene(maxSeats: number, mySeat: SeatIndex | null): Scene {
   const n = seatCount(maxSeats);

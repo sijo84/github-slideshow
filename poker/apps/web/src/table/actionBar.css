@@ -36,10 +36,19 @@
   max-width: 220px;
 }
 
+/* The four presets keep one row: the group does not shrink inside .action-bar-sizing (the amount slider
+   gives way and wraps under it instead). */
+.action-bar-sizing > .action-bar-presets {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
 .action-bar-preset {
   min-height: 44px;
-  flex: 1 1 64px;
+  flex: 1 0 auto;
+  min-width: 64px;
   max-width: 120px;
+  white-space: nowrap;
 }
 
 .action-bar-sizing {
@@ -105,13 +114,26 @@
     max-width: none;
     min-width: 0;
   }
+  /* Phones: the presets take a full row of four equal cells (2 × 2 when even that is too narrow). */
+  .action-bar-sizing > .action-bar-presets {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1 1 100%;
+  }
   .action-bar-preset {
     max-width: none;
+    min-width: 0;
   }
   .action-bar-pre {
     justify-content: stretch;
   }
   .action-bar-check {
     flex: 1 1 140px;
+  }
+}
+
+@media (max-width: 340px) {
+  .action-bar-sizing > .action-bar-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -10,6 +10,7 @@
 import { newClientSeed, type HandEvent, type SeatIndex } from '@poker/engine';
 import type {
   ChatMessage,
+  SeatView,
   ErrorMessage,
   HandCommitment,
   HandEventMessage,
@@ -31,6 +32,9 @@ import {
   consumeStep,
   dataFromView,
   mergeSeats,
+  queuedHandPlayers,
+  seatsToKeep,
+  viewHandPlayers,
   type StepContext,
 } from './steps.js';
 import { TableStoreContext } from './storeContext.js';
@@ -48,6 +52,30 @@ export function createTableStore(): StoreApi<TableState> {
   let currentBook: ProofBook | null = null;
   /** A hand is live on display: between its `newHand` consume and its `handEnd` consume (or a mid-hand view). */
   let liveHand = false;
+  /** The players dealt into the hand on display (seat → player id); empty when no hand is live. */
+  let handPlayers = new Map<SeatIndex, string>();
+  /** The newest `table:seats` while some of its changes wait for the displayed hand's `handEnd`. */
+  let pendingSeats: SeatView[] | null = null;
+
+  /**
+   * Applies server seats to `s` by the `table:seats` rules. A seat whose displayed player is part of the
+   * displayed (or a queued) hand but is gone on the server stays as displayed; the server seats are then
+   * remembered and applied again when the displayed hand's `handEnd` is consumed.
+   */
+  const withServerSeats = <S extends TableData>(s: S, server: SeatView[]): S => {
+    const busy = s.queue.length > 0 || s.playing !== null || liveHand;
+    const mode = busy ? 'keepAll' : s.handId !== null && s.cards.length > 0 ? 'keepCards' : 'server';
+    const inHand = queuedHandPlayers([s.playing, ...s.queue]);
+    if (liveHand) for (const [seat, id] of handPlayers) inHand.set(seat, id);
+    const keep = seatsToKeep(s.seats, server, inHand);
+    pendingSeats = keep.size > 0 ? server : null;
+    const seats = mergeSeats(s.seats, server, mode, keep);
+    const next: S = { ...s, seats };
+    if (s.myPlayerId === null) return next;
+    const mySeat = seats.find((v) => v.playerId === s.myPlayerId)?.seat ?? null;
+    if (mySeat === null && s.mySeat !== null) return { ...next, mySeat, myHole: [], legal: null, myEquity: null };
+    return { ...next, mySeat };
+  };
 
   const ctx: StepContext = {
     logId: () => nextLogId++,
@@ -67,10 +95,17 @@ export function createTableStore(): StoreApi<TableState> {
     const consumePlaying = <S extends TableData>(s: S): S => {
       const step = s.playing;
       if (!step) return s;
-      const next = consumeStep(s, step, ctx);
-      if (step.kind === 'newHand') liveHand = true;
-      if (step.kind === 'handEnd') liveHand = false;
-      return { ...next, playing: null };
+      const next: S = { ...consumeStep(s, step, ctx), playing: null };
+      if (step.kind === 'newHand') {
+        liveHand = true;
+        handPlayers = queuedHandPlayers([step]);
+      }
+      if (step.kind === 'handEnd') {
+        liveHand = false;
+        handPlayers = new Map();
+        if (pendingSeats) return withServerSeats(next, pendingSeats);
+      }
+      return next;
     };
 
     const flushAll = <S extends TableData>(s: S): S => {
@@ -85,8 +120,10 @@ export function createTableStore(): StoreApi<TableState> {
       applyView(view: TableView) {
         const prev = get();
         pendingClock = null;
+        pendingSeats = null;
         if (currentBook && currentBook.handId !== view.handId) currentBook = null;
         liveHand = view.handId !== null;
+        handPlayers = viewHandPlayers(view);
         const data = dataFromView(prev, view);
         set({ ...data, verified: currentBook && liveHand ? 'pending' : null });
       },
@@ -110,20 +147,7 @@ export function createTableStore(): StoreApi<TableState> {
       },
 
       applySeats(seats) {
-        const s = get();
-        const busy = s.queue.length > 0 || s.playing !== null || liveHand;
-        const mode = busy ? 'keepAll' : s.handId !== null && s.cards.length > 0 ? 'keepCards' : 'server';
-        const patch: Partial<TableData> = { seats: mergeSeats(s.seats, seats, mode) };
-        if (s.myPlayerId !== null) {
-          const mySeat = seats.find((v) => v.playerId === s.myPlayerId)?.seat ?? null;
-          patch.mySeat = mySeat;
-          if (mySeat === null && s.mySeat !== null) {
-            patch.myHole = [];
-            patch.legal = null;
-            patch.myEquity = null;
-          }
-        }
-        set(patch);
+        set(withServerSeats(get(), seats));
       },
 
       applyClock(c) {
@@ -193,6 +217,8 @@ export function createTableStore(): StoreApi<TableState> {
         books.clear();
         currentBook = null;
         liveHand = false;
+        handPlayers = new Map();
+        pendingSeats = null;
         set({ ...initialTableState() });
       },
     };

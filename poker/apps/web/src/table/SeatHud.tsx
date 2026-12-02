@@ -248,7 +248,9 @@ function DealerDisc({ seat }: { seat: SeatIndex }) {
         <cylinderGeometry args={[0.12, 0.12, 0.03, 32]} />
         <meshStandardMaterial color="#f4f1e8" roughness={0.5} />
       </mesh>
-      <DomAnchor zIndex={10} pointerEvents="none">
+      {/* Above the seat HUDs (zIndex 20): the button sits next to its seat (layout.ts BUTTON_SPOTS) and is never
+          hidden by a HUD, even on a crowded phone table where it may touch one. */}
+      <DomAnchor zIndex={25} pointerEvents="none">
         <span className="dealer-button" data-testid="dealer-button" aria-label="Dealer button">
           D
         </span>

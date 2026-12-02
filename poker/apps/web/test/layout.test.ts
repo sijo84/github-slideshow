@@ -11,7 +11,10 @@ import {
   dealerPosition,
   makeScene,
   muckPosition,
+  potLabelAnchor,
+  potLabelBelow,
   potPosition,
+  potStackOffset,
   hudSizeFor,
   seatPosition,
 } from '../src/table/layout.js';
@@ -100,6 +103,13 @@ describe('bets, button, board, pots', () => {
     expect(potPosition(0)[2]).toBeLessThan(boardPosition(0)[2]);
     expect(potPosition(1)[0]).toBeLessThan(0);
     expect(potPosition(2)[0]).toBeGreaterThan(0);
+    expect(potPosition(1)[2]).toBe(potPosition(0)[2]);
+    // pots 3 and 4 sit under the board, labels below their chips
+    for (const i of [3, 4]) {
+      expect(potPosition(i)[2]).toBeGreaterThan(boardPosition(0)[2]);
+      expect(potLabelBelow(i)).toBe(true);
+    }
+    for (const i of [0, 1, 2]) expect(potLabelBelow(i)).toBe(false);
     expect(dealerPosition[2]).toBeLessThan(potPosition(0)[2]);
     expect(muckPosition[0]).toBeLessThan(boardPosition(0)[0]);
   });
@@ -231,6 +241,61 @@ describe('cameraFor', () => {
     });
   }
 
+  // A pot is a cluster of at most 3×2 stacks (potStackOffset) with a two-line label (chips.css) centred above it
+  // (below it for the row under the board). Largest label assumed: "Side pot" over "$12,345", about 80×36 px on the
+  // desktop and 50×26 px on a phone (smaller fonts under 600 px).
+  for (const [label, w, h, ww, lw, lh] of [
+    ['desktop stage 912×513 (1280 px wide)', 912, 513, 1280, 80, 36],
+    ['phone stage 374×523 (390 px wide)', 374, 523, 390, 50, 26],
+  ] as const) {
+    it(`keeps up to 5 pots and their labels apart, each label next to its own chips (${label})`, () => {
+      const project = projector(w, h, { width: w, height: h, ...hudSizeFor(ww) });
+      type Box = { l: number; r: number; t: number; b: number };
+      const boxOf = (ps: { x: number; y: number }[]): Box => ({
+        l: Math.min(...ps.map((p) => p.x)),
+        r: Math.max(...ps.map((p) => p.x)),
+        t: Math.min(...ps.map((p) => p.y)),
+        b: Math.max(...ps.map((p) => p.y)),
+      });
+      const overlaps = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+      // the largest cluster: 6 stacks of 10 chips
+      const n = 6;
+      const offsets = Array.from({ length: n }, (_, i) => potStackOffset(i, n));
+      expect(Math.max(...offsets.map(([x]) => Math.abs(x)))).toBeLessThanOrEqual(0.28 + 1e-9);
+      const pots = [0, 1, 2, 3, 4].map((index) => {
+        const c = potPosition(index);
+        const pts: { x: number; y: number }[] = [];
+        for (const [ox, oz] of offsets)
+          for (const dx of [-0.13, 0.13]) for (const dz of [-0.13, 0.13]) for (const dy of [0, 0.26])
+            pts.push(project([c[0] + ox + dx, c[1] + dy, c[2] + oz + dz]));
+        const chips = boxOf(pts);
+        const below = potLabelBelow(index);
+        const a = potLabelAnchor(n, 10, below);
+        const at = project([c[0] + a[0], c[1] + a[1], c[2] + a[2]]);
+        const text: Box = below
+          ? { l: at.x - lw / 2, r: at.x + lw / 2, t: at.y, b: at.y + lh }
+          : { l: at.x - lw / 2, r: at.x + lw / 2, t: at.y - lh, b: at.y };
+        return { index, chips, text, below };
+      });
+      const problems: string[] = [];
+      for (const p of pots) {
+        // beside its own chips: centred on them (perspective aside), touching (within 4 px) without covering them
+        const mid = (p.chips.l + p.chips.r) / 2;
+        const off = (p.text.l + p.text.r) / 2 - mid;
+        if (Math.abs(off) > 4) problems.push(`pot ${p.index}: label ${off.toFixed(1)} px off the centre of its chips`);
+        const gap = p.below ? p.text.t - p.chips.b : p.chips.t - p.text.b;
+        if (gap < -2 || gap > 4) problems.push(`pot ${p.index}: label ${gap.toFixed(1)} px from its chips`);
+        for (const q of pots) {
+          if (q.index <= p.index) continue;
+          for (const [na, a] of [['chips', p.chips], ['label', p.text]] as const)
+            for (const [nb, b] of [['chips', q.chips], ['label', q.text]] as const)
+              if (overlaps(a, b)) problems.push(`pot ${p.index} ${na} overlaps pot ${q.index} ${nb}`);
+        }
+      }
+      expect(problems).toEqual([]);
+    });
+  }
+
   it('keeps every bet stack, its amount label and the dealer button clear of the seat’s HUD (desktop stage)', () => {
     // The desktop stage at 1280×800 is 912×513 CSS px. The camera frames for empty-seat HUDs (hudSizeFor), an
     // occupied HUD is up to ~127×146 px centred on the seat; a bet label is up to ~60×22 px, left edge just
@@ -266,6 +331,37 @@ describe('cameraFor', () => {
             ['button', box(buttonPosition(s, n, me), 0.15, 0.15, 0.05)],
           ];
           for (const [name, b] of parts) if (overlaps(b, hud)) problems.push(`n=${n} me=${me} seat ${s}: ${name} under its HUD`);
+        }
+    expect(problems).toEqual([]);
+  });
+
+  it('keeps the dealer button next to its own seat, clear of that seat’s HUD on a phone (390 px wide)', () => {
+    // The phone stage at 390×844 is 374×523 CSS px. A phone HUD (seatHud.css, max-width 480px) is a 72×32 px card
+    // centred on the seat, with its status chips / equity badge row (up to ~110×14 px) hanging just below it.
+    // The dealer button is 16 px across, centred on its point. Up to 6 seats it is nearer its own seat than any other
+    // and never touches that seat's HUD; with 7–9 seats a phone has no such spot for some seats, and the button is
+    // drawn above the HUDs instead (SeatHud.tsx), so it stays fully visible there too.
+    const W = 374;
+    const H = 523;
+    const project = projector(W, H, { width: W, height: H, ...hudSizeFor(390) });
+    type Box = { l: number; r: number; t: number; b: number };
+    const overlaps = (a: Box, b: Box): boolean => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    const problems: string[] = [];
+    for (const n of SEAT_COUNTS)
+      for (const me of viewers(n))
+        for (let s = 0; s < n; s++) {
+          const p = buttonPosition(s, n, me);
+          const b = project(p);
+          const disc: Box = { l: b.x - 9, r: b.x + 9, t: b.y - 9, b: b.y + 9 };
+          if (disc.l < 0 || disc.r > W || disc.t < 0 || disc.b > H) problems.push(`n=${n} me=${me} seat ${s}: button off the stage`);
+          if (n > 6) continue;
+          const own = dist(p, seatPosition(s, n, me));
+          for (let o = 0; o < n; o++)
+            if (o !== s && dist(p, seatPosition(o, n, me)) < own) problems.push(`n=${n} me=${me} seat ${s}: button nearer seat ${o}`);
+          const c = project(seatPosition(s, n, me));
+          const card: Box = { l: c.x - 36, r: c.x + 36, t: c.y - 16, b: c.y + 16 };
+          const chipsRow: Box = { l: c.x - 55, r: c.x + 55, t: c.y + 16, b: c.y + 31 };
+          if (overlaps(disc, card) || overlaps(disc, chipsRow)) problems.push(`n=${n} me=${me} seat ${s}: button under its HUD`);
         }
     expect(problems).toEqual([]);
   });
