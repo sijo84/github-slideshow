@@ -174,6 +174,14 @@ test('three players play a hand', async ({ browser }) => {
   // flop, turn and river = 12.
   expect(actions).toBe(12);
 
+  // The test outlasts the start of the next hand: every page shows its two blinds (`bet-<seat>` labels exist only
+  // once a `chips:bet:<seat>` entity is on display). The blinds re-create `chips:bet:<seat>` ids that the first
+  // hand already swept into the pot, so the trace check below also covers a second entity under the same id.
+  // (A slow CI runner always got this far before the trace was read; a fast machine did not.)
+  for (const page of pages) {
+    await expect(page.locator('[data-testid^="bet-"]'), 'the next hand never showed its blinds').toHaveCount(2, { timeout: HAND_TIMEOUT });
+  }
+
   // (f) the chips on display add up to the 3,000 bought in (stacks, plus bets and pots in case the next hand
   // has already posted its blinds; the stack labels count with a tween, hence the poll).
   for (const page of pages) {
