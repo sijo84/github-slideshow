@@ -4,14 +4,17 @@
  * Then Ben opens History, follows the hand's link and steps through the replay; Cleo's folded cards never show.
  * Setup goes through the REST API (e2e/helpers.ts); the table, history and replayer are driven through the UI.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   actWhenMyTurn,
+  BASE_URL,
   befriend,
   boardCards,
   createCashGame,
   createPlayers,
+  fetchHand,
   handLog,
+  myHoleCardNumbers,
   openTable,
   pageWithTurn,
   sitDown,
@@ -24,6 +27,22 @@ const HAND_TIMEOUT = 45_000;
 const players: Player[] = [];
 const seats = { ana: 0, ben: 2, cleo: 4 };
 let gameName = '';
+/** Each player's own hole cards (wire numbers), read from their own table page during hand #1. */
+const holes: { ben: number[]; cleo: number[] } = { ben: [], cleo: [] };
+/** Cleo's signed-in cookies, kept after her context closes so the test can call the API as Cleo. */
+let cleoState: Awaited<ReturnType<BrowserContext['storageState']>> | null = null;
+
+/** Every card list in a GET /api/hands/:id `hand`: each event's `cards`, the board and every `hole` entry. */
+function cardListsIn(hand: Record<string, unknown>): { where: string; cards: number[] }[] {
+  const lists: { where: string; cards: number[] }[] = [];
+  const events = hand.events as { type: string; seat?: number; cards?: number[] }[];
+  events.forEach((e, i) => {
+    if (Array.isArray(e.cards)) lists.push({ where: `events[${i}] ${e.type} seat ${e.seat ?? '-'}`, cards: e.cards });
+  });
+  lists.push({ where: 'board', cards: hand.board as number[] });
+  for (const [seat, cards] of Object.entries(hand.hole as Record<string, number[]>)) lists.push({ where: `hole[${seat}]`, cards });
+  return lists;
+}
 
 /** Waits until one page has an enabled action bar (returns its index) or `done()` holds (returns -1). */
 async function nextTurn(pages: Page[], done: () => Promise<boolean>): Promise<number> {
@@ -73,7 +92,9 @@ test.beforeAll(async ({ browser }) => {
     const i = await nextTurn(pages, verifiedEverywhere);
     if (i < 0) break;
     const actor = pages[i]!;
+    if (actor === ben.page && holes.ben.length === 0) holes.ben = await myHoleCardNumbers(actor);
     if (actor === cleo.page) {
+      holes.cleo = await myHoleCardNumbers(actor);
       expect(cleoFolded, 'Cleo got a second turn after folding').toBe(false);
       await actWhenMyTurn(actor, /^Fold$/);
       cleoFolded = true;
@@ -85,6 +106,9 @@ test.beforeAll(async ({ browser }) => {
   }
   expect(cleoFolded, 'Cleo never had a turn to fold').toBe(true);
   for (const page of pages) await expect(boardCards(page)).toHaveCount(5);
+  expect(holes.ben, 'Ben’s own cards were not read').toHaveLength(2);
+  expect(holes.cleo, 'Cleo’s own cards were not read').toHaveLength(2);
+  cleoState = await cleo.context.storageState();
   // The table plays on (hand #2); Ana and Cleo are no longer needed.
   await ana.context.close();
   await cleo.context.close();
@@ -94,7 +118,7 @@ test.afterAll(async () => {
   await Promise.all(players.map((p) => p.context.close().catch(() => undefined)));
 });
 
-test('Ben replays the hand step by step and never sees Cleo’s folded cards', async () => {
+test('Ben replays the hand step by step and never sees Cleo’s folded cards', async ({ playwright }) => {
   test.setTimeout(180_000);
   const ben = players[1]!;
   const page = ben.page;
@@ -107,6 +131,40 @@ test('Ben replays the hand step by step and never sees Cleo’s folded cards', a
   await expect(handLink).toHaveCount(1);
   await handLink.click();
   await expect(page).toHaveURL(/\/history\/[0-9a-f-]{36}$/);
+  const handId = /\/history\/([0-9a-f-]{36})$/.exec(page.url())![1]!;
+
+  // The server, not just the browser, keeps Cleo's folded cards private: Ben's GET /api/hands/:id.
+  const benHand = await fetchHand(ben.request, handId);
+  expect(benHand.mySeat).toBe(seats.ben);
+  const benEvents = benHand.events as { type: string; seat?: number; cards?: number[] }[];
+  // Not vacuous: Ben's own cards are in his view (his hole entry and his own dealHole event).
+  expect(benHand.hole, 'Ben’s hole in his own view').toEqual({ [seats.ben]: holes.ben });
+  expect(benEvents.find((e) => e.type === 'dealHole' && e.seat === seats.ben)?.cards, 'Ben’s own dealHole').toEqual(holes.ben);
+  const cleoDeal = benEvents.filter((e) => e.type === 'dealHole' && e.seat === seats.cleo);
+  expect(cleoDeal, 'one dealHole event for Cleo').toHaveLength(1);
+  expect(cleoDeal[0]!.cards, 'Cleo’s dealHole cards in Ben’s view of the hand').toEqual([]);
+  expect(Object.keys(benHand.hole as object), 'hole entries in Ben’s view').not.toContain(String(seats.cleo));
+  for (const e of benEvents) {
+    if (e.seat === seats.cleo) expect(e.cards ?? [], `Cleo’s ${e.type} event in Ben’s view carries cards`).toEqual([]);
+  }
+  for (const { where, cards } of cardListsIn(benHand)) {
+    for (const c of holes.cleo) expect(cards, `Cleo’s card ${c} leaked to Ben at ${where}`).not.toContain(c);
+  }
+
+  // Cleo's own view of the same hand has her cards (and only her own hole entry).
+  const cleoRequest = await playwright.request.newContext({ baseURL: BASE_URL, storageState: cleoState! });
+  try {
+    const cleoHand = await fetchHand(cleoRequest, handId);
+    expect(cleoHand.mySeat).toBe(seats.cleo);
+    expect(cleoHand.hole, 'Cleo’s hole in her own view').toEqual({ [seats.cleo]: holes.cleo });
+    const cleoEvents = cleoHand.events as { type: string; seat?: number; cards?: number[] }[];
+    expect(cleoEvents.find((e) => e.type === 'dealHole' && e.seat === seats.cleo)?.cards, 'Cleo’s own dealHole').toEqual(holes.cleo);
+    for (const e of cleoEvents) {
+      if (e.type === 'dealHole' && e.seat !== seats.cleo) expect(e.cards, `seat ${e.seat}'s dealHole in Cleo’s view`).toEqual([]);
+    }
+  } finally {
+    await cleoRequest.dispose();
+  }
 
   const stepText = page.getByTestId('replay-step');
   await expect(stepText).toHaveText(/^Step 0 of \d+$/);

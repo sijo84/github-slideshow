@@ -561,3 +561,39 @@ export function parseSignedMoney(text: string | null): number {
   const n = Number(m[2]!.replace(/,/g, ''));
   return m[1] === '-' || m[1] === '−' || m[1] === '–' ? -n : n;
 }
+
+// ---------------------------------------------------------------------------
+// Hole cards in the DOM vs card numbers on the wire (W-E2E-3b)
+// ---------------------------------------------------------------------------
+
+const CARD_RANKS = '23456789TJQKA';
+const CARD_SUITS = 'cdhs';
+
+/**
+ * The wire number of a card written like "As" / "Td" (the DOM's `data-card` text): rank index * 4 + suit
+ * index, ranks "23456789TJQKA", suits "cdhs" — the same rule as the engine's `parseCard`, re-implemented
+ * here so the specs do not import app code.
+ */
+export function cardNumber(text: string): number {
+  const rank = CARD_RANKS.indexOf(text.charAt(0).toUpperCase());
+  const suit = CARD_SUITS.indexOf(text.charAt(1).toLowerCase());
+  if (text.length !== 2 || rank < 0 || suit < 0) throw new Error(`invalid card text: "${text}"`);
+  return rank * 4 + suit;
+}
+
+/** The viewer's own two hole cards as shown on the table page (`my-hole`), as wire numbers. Waits for both. */
+export async function myHoleCardNumbers(page: Page, timeout = 15_000): Promise<number[]> {
+  const cards = page.getByTestId('my-hole').locator('[data-card]');
+  await expect(cards).toHaveCount(2, { timeout });
+  const texts = await cards.evaluateAll((els) => els.map((el) => el.getAttribute('data-card') ?? ''));
+  return texts.map(cardNumber);
+}
+
+/** GET /api/hands/:id with the player's session; fails unless 200. Returns the `hand` object. */
+export async function fetchHand(request: APIRequestContext, handId: string): Promise<Record<string, unknown>> {
+  const res = await request.get(`/api/hands/${handId}`);
+  await expectStatus(res, [200], `GET /api/hands/${handId}`);
+  const body = (await res.json()) as { hand?: Record<string, unknown> };
+  if (!body.hand) throw new Error(`GET /api/hands/${handId}: no "hand" in the response`);
+  return body.hand;
+}
