@@ -267,3 +267,79 @@ describe('useTweenedPosition from / delayMs (I-11)', () => {
     expect(getByTestId('s').textContent).toBe('5,0,5');
   });
 });
+
+/** The e2e trace rule (I-11), reduced to what these tests need: within one series, a change needs `active`. */
+function jumps(samples: TraceSample[]): string[] {
+  const bySeries = new Map<string, TraceSample[]>();
+  for (const s of samples) {
+    if (!s.id.startsWith('obj:')) continue;
+    bySeries.set(s.id, [...(bySeries.get(s.id) ?? []), s]);
+  }
+  const out: string[] = [];
+  for (const [id, list] of bySeries) {
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1]!.value as Vec3;
+      const b = list[i]!.value as Vec3;
+      const moved = a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2];
+      if (moved && list[i]!.active !== true) out.push(`${id} #${i}: [${a.join(',')}] → [${b.join(',')}]`);
+    }
+  }
+  return out;
+}
+
+describe('useTweenedPosition: one trace series per mount (CI-fix)', () => {
+  // The table's case: `chips:bet:5` is swept to the pot and removed; a later blind re-creates `chips:bet:5` in
+  // place at the seat's bet spot (the chips flew there as `chips:inc:*`). The new mount is a new object.
+  it('an id unmounted and mounted again elsewhere starts a new series instead of jumping the old one', () => {
+    tw.__POKER_TRACE__ = true;
+    function Bet({ to }: { to: Vec3 }) {
+      const p = useTweenedPosition('chips:bet:5', to, { durationMs: 300 });
+      return <span data-testid="bet">{p.join(',')}</span>;
+    }
+    const first = render(
+      <StrictMode>
+        <Bet to={[2.1, 0, 0.7]} />
+      </StrictMode>,
+    );
+    frames(3);
+    first.rerender(
+      <StrictMode>
+        <Bet to={[0, 0, -0.15]} />
+      </StrictMode>,
+    ); // collect: a tween to the pot
+    frames(30);
+    first.unmount();
+    frames(5); // between hands: nothing mounted
+    const second = render(
+      <StrictMode>
+        <Bet to={[2.1, 0, 0.7]} />
+      </StrictMode>,
+    ); // next hand's blind, mounted in place
+    frames(5);
+    expect(second.getByTestId('bet').textContent).toBe('2.1,0,0.7');
+
+    const trace = tw.__animTrace!;
+    const old = trace.filter((s) => s.id === 'obj:chips:bet:5');
+    const fresh = trace.filter((s) => s.id === 'obj:chips:bet:5@2');
+    expect(old).toHaveLength(33);
+    expect(old.at(-1)!.value).toEqual([0, 0, -0.15]);
+    expect(fresh).toHaveLength(5); // StrictMode's effect re-run keeps one series per mount, no `@3`
+    expect(fresh.every((s) => s.active === false && (s.value as Vec3)[0] === 2.1)).toBe(true);
+    expect(trace.some((s) => s.id.startsWith('obj:chips:bet:5@3'))).toBe(false);
+    expect(jumps(trace)).toEqual([]);
+
+    second.unmount();
+    render(<Bet to={[1, 0, 1]} />);
+    frames(1);
+    expect(tw.__animTrace!.filter((s) => s.id === 'obj:chips:bet:5@3')).toHaveLength(1);
+  });
+
+  it('mounts made while the trace is off are not counted', () => {
+    const r = render(<Spawn id="seat:1" target={[0, 0, 0]} />);
+    r.unmount();
+    tw.__POKER_TRACE__ = true;
+    render(<Spawn id="seat:1" target={[0, 0, 0]} />);
+    frames(2);
+    expect(tw.__animTrace!.filter((s) => s.id === 'obj:seat:1')).toHaveLength(2);
+  });
+});

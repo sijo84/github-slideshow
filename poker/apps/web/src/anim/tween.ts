@@ -13,6 +13,10 @@
  * - Trace: off unless `window.__POKER_TRACE__ === true`. Samples go to `window.__animTrace`, capped at
  *   TRACE_MAX_SAMPLES; samples beyond the cap are dropped (newest first) and counted in
  *   `window.__animTraceDropped`, so the start of every series stays intact.
+ * - Each mount of a `useTweenedPosition` object is its own object and its own `obj:` series: the first mount of
+ *   an id records under `obj:<id>`, a later mount of the same id (after the earlier one unmounted, e.g. a seat's
+ *   `chips:bet:<seat>` re-created by the next street's or hand's bet) under `obj:<id>@<n>` (n = 2, 3, …).
+ *   A StrictMode effect re-run keeps the series of its mount.
  */
 import { useEffect, useRef, useState } from 'react';
 import { easeInOutCubic, type Ease, type TweenValue, type Vec3 } from './easing.js';
@@ -169,6 +173,7 @@ export function __setRafForTests(r: Raf, c: Caf, n: () => number): void {
 export function __resetForTests(): void {
   for (const e of [...active.values()]) finish(e, false);
   tracked.clear();
+  mounts.clear();
   frameInfo.clear();
   if (rafHandle !== null) caf(rafHandle);
   rafHandle = null;
@@ -212,8 +217,10 @@ interface Tracked {
 const active = new Map<string, Entry>();
 /** Tweens that moved during the current frame (kept until obj sampling at frame end). */
 const frameInfo = new Map<string, FrameInfo>();
-/** `obj:<id>` → tracked position. */
+/** Trace series id (`obj:<id>` or `obj:<id>@<n>`) → tracked position. */
 const tracked = new Map<string, Tracked>();
+/** `obj:<id>` → how many mounts of that id have been given a trace series (only counted while tracing). */
+const mounts = new Map<string, number>();
 const listeners = new Set<(n: number) => void>();
 let rafHandle: number | null = null;
 let lastReportedCount = 0;
@@ -308,6 +315,14 @@ function frame(t: number): void {
   ensureLoop();
 }
 
+/** The trace series for a new mount of `obj:<id>`: `obj:<id>` for the first, then `obj:<id>@2`, `@3`, … */
+function nextObjSeries(objId: string): string {
+  if (!trace.enabled()) return objId;
+  const n = (mounts.get(objId) ?? 0) + 1;
+  mounts.set(objId, n);
+  return n === 1 ? objId : `${objId}@${n}`;
+}
+
 export function prefersReducedMotion(): boolean {
   try {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -370,8 +385,12 @@ export function isTweening(id: string): boolean {
   return active.has(id);
 }
 
-export function activeTweenCount(): number {
-  return active.size;
+/** Number of running tweens (including those in their delay); with `filter`, only those whose id passes it. */
+export function activeTweenCount(filter?: (id: string) => boolean): number {
+  if (!filter) return active.size;
+  let n = 0;
+  for (const id of active.keys()) if (filter(id)) n++;
+  return n;
 }
 
 /** Listener gets the active tween count whenever it changes. Returns an unsubscribe function. */
@@ -457,6 +476,7 @@ export function useTween<T extends TweenValue>(
 export const DEFAULT_POSITION_MS = 350;
 
 /** F5: like useTween for a position, and it also records the value it returns every frame under `obj:<id>`
+ *  (`obj:<id>@<n>` for the n-th mount of the same id, see the header)
  *  in the trace, moving or not. The only way table objects and panels get a position. The underlying tween
  *  id is `pos:<id>`.
  *  - `from` (I-11): the value on the first render; the hook then tweens to `target` at once (a spawn).
@@ -475,13 +495,17 @@ export function useTweenedPosition(
     from: opts?.from,
   });
 
+  // One trace series per mount (kept in a ref, so a StrictMode effect re-run reuses it): an entity that is
+  // removed and later re-created under the same id is a new object, not a jump of the old one.
+  const seriesRef = useRef<{ id: string; series: string } | null>(null);
   useEffect(() => {
-    const objId = `obj:${id}`;
+    if (seriesRef.current?.id !== id) seriesRef.current = { id, series: nextObjSeries(`obj:${id}`) };
+    const series = seriesRef.current.series;
     const token = {};
-    tracked.set(objId, { token, tweenId, get: () => valueRef.current });
+    tracked.set(series, { token, tweenId, get: () => valueRef.current });
     ensureLoop();
     return () => {
-      if (tracked.get(objId)?.token === token) tracked.delete(objId);
+      if (tracked.get(series)?.token === token) tracked.delete(series);
     };
   }, [id, tweenId, valueRef]);
 

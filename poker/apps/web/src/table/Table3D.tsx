@@ -4,8 +4,12 @@
  *
  * - React context does not cross the Canvas boundary, so `ContextBridge` re-provides SceneContext,
  *   TableStoreContext and SeatActionsContext inside it.
- * - frameloop "demand" while idle; while any tween runs the loop switches to "always" (tween callbacks move
- *   objects outside React, so the canvas must keep drawing), and one last frame is drawn when they stop.
+ * - frameloop "demand" while idle; while a tween that can move something in the scene runs, the loop switches
+ *   to "always", and one last frame is drawn when they stop. Timers and DOM-only tweens (`tweenDrawsScene`) do
+ *   not count: the turn ring's endless glow pulse used to keep every table canvas redrawing the whole WebGL scene
+ *   on every frame of every turn, which on a slow machine starved the page (clicks took seconds, turns timed out).
+ *   Every motion in the scene is React state (`useTween`/`useTweenedPosition`), and r3f invalidates on those prop
+ *   changes even in "demand", so this only decides whether to draw frames nobody asked for.
  * - The camera follows `cameraFor(aspect)` on every resize.
  * - Without WebGL (jsdom, very old browsers) the canvas is left out and only the overlay renders.
  */
@@ -78,20 +82,27 @@ function CameraRig() {
   return null;
 }
 
-/** Keeps the canvas drawing while tweens run. */
+/** Tween ids that never move anything in the 3D scene: the director's and the replayer's step timers
+ *  (`step:<id>`, `replay:<uid>:gap`, `replay:<uid>:step:<id>`, no-op updates) and the turn ring's glow pulse
+ *  (`turn-pulse:<seat>`, an SVG opacity in the DOM). */
+export function tweenDrawsScene(id: string): boolean {
+  return !(id.startsWith('step:') || id.startsWith('turn-pulse:') || /^replay:[^:]*:(gap$|step:)/.test(id));
+}
+
+/** Keeps the canvas drawing while tweens that move the scene run. */
 function TweenFrameloop() {
   const setFrameloop = useThree((s) => s.setFrameloop);
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
-    const apply = (active: number) => {
-      if (active > 0) {
+    const apply = () => {
+      if (activeTweenCount(tweenDrawsScene) > 0) {
         setFrameloop('always');
       } else {
         setFrameloop('demand');
         invalidate(); // draw the final resting frame
       }
     };
-    apply(activeTweenCount());
+    apply();
     return onTweenActivity(apply);
   }, [setFrameloop, invalidate]);
   return null;

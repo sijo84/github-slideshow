@@ -329,6 +329,23 @@ export function cameraFor(aspect: number, viewport?: CameraViewport): { position
     hudWidth: viewport?.hudWidth ?? 120,
     hudHeight: viewport?.hudHeight ?? 62,
   };
+  // The fit below runs ~1,500 slack evaluations (a few ms, many times that on a slow machine) and every opponent
+  // hole card asks for it when it mounts (`tableProjector`), so results are memoised; the inputs are few.
+  const key = `${a}|${vp.width}|${vp.height}|${vp.hudWidth}|${vp.hudHeight}`;
+  let c = cameraCache.get(key);
+  if (!c) {
+    c = fitCamera(a, vp);
+    if (cameraCache.size >= CAMERA_CACHE_MAX) cameraCache.delete(cameraCache.keys().next().value!);
+    cameraCache.set(key, c);
+  }
+  const { position: p, lookAt: l } = c;
+  return { position: [p[0], p[1], p[2]], fov: c.fov, lookAt: [l[0], l[1], l[2]] };
+}
+
+const CAMERA_CACHE_MAX = 32;
+const cameraCache = new Map<string, { position: Vec3; fov: number; lookAt: Vec3 }>();
+
+function fitCamera(a: number, vp: Required<CameraViewport>): { position: Vec3; fov: number; lookAt: Vec3 } {
   const pts = fitPoints(vp);
   // Balance top and bottom slack by moving the target along z (bisection; more tz moves the table up on screen).
   let lo = -1.5;

@@ -436,7 +436,7 @@ export function formatViolations(violations: TraceViolation[], max = 15, samples
     lines.push(`  context of ${first.series} (${series.length} samples, first at t=${series[0]?.t.toFixed(1)}):`);
     for (const s of series.slice(Math.max(0, first.index - 4), first.index + 3)) lines.push(fmtSample(s));
     if (first.series.startsWith('obj:')) {
-      const tweenId = `pos:${first.series.slice('obj:'.length)}`;
+      const tweenId = `pos:${first.series.slice('obj:'.length).replace(/@\d+$/, '')}`; // `obj:<id>@<n>`: n-th mount of <id>
       const lo = series[Math.max(0, first.index - 4)]?.t ?? first.t;
       const near = samples.filter((s) => s.id === tweenId && s.t >= lo - 1000 && s.t <= first.t + 1000);
       lines.push(`  ${tweenId} samples within 1 s: ${near.length}`);
@@ -524,22 +524,31 @@ export async function sitDownFixedStack(page: Page, seat: number, name?: string)
  * the `All-in $<n>` button; otherwise calls (a call that covers the stack reads `All-in $<n>`) or checks.
  * Waits until the bar switched off (the action was taken, or the turn timed out). Returns the button clicked,
  * or null when the bar was not enabled.
+ *
+ * Speed matters here: the server's turn clock (`turnSeconds: 5` in the tournament) starts when it sends the turn,
+ * and the page shows the turn only after it has animated the steps before it (blinds and deal, ~1.5 s), so a
+ * slow helper loses the turn to the timeout (an automatic fold), and every lost all-in makes the game longer.
+ * So the enabled buttons are read in one round trip, and the switch-off is polled every 100 ms.
  */
 export async function goAllInIfMyTurn(page: Page, timeout = 15_000): Promise<string | null> {
   const bar = enabledActionBar(page);
-  if ((await bar.count()) === 0) return null;
+  const enabled = await bar
+    .locator('button:not([disabled])')
+    .evaluateAll((els) => els.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()));
+  if (enabled.length === 0) return null;
   const before = await barDisabledCount(page);
   let clicked: string | null = null;
   try {
-    const preset = bar.getByRole('button', { name: 'All-in', exact: true });
-    if ((await preset.count()) > 0 && (await preset.isEnabled())) {
-      await preset.click({ timeout: 2_000 });
-    }
-    for (const n of [/^All-in \$/, /^Call \$/, /^Check$/]) {
-      const button = bar.getByRole('button', { name: n });
-      if ((await button.count()) > 0 && (await button.first().isEnabled())) {
-        clicked = (await button.first().textContent())?.trim() ?? String(n);
-        await button.first().click({ timeout: 2_000 });
+    if (enabled.includes('All-in')) {
+      await bar.getByRole('button', { name: 'All-in', exact: true }).click({ timeout: 5_000 });
+      clicked = 'All-in $…';
+      await bar.getByRole('button', { name: /^All-in \$/ }).click({ timeout: 5_000 });
+    } else {
+      for (const n of [/^All-in \$/, /^Call \$/, /^Check$/]) {
+        const text = enabled.find((t) => n.test(t));
+        if (text === undefined) continue;
+        clicked = text;
+        await bar.getByRole('button', { name: n }).first().click({ timeout: 5_000 });
         break;
       }
     }
@@ -548,7 +557,11 @@ export async function goAllInIfMyTurn(page: Page, timeout = 15_000): Promise<str
     if ((await enabledActionBar(page).count()) > 0) throw e;
   }
   await expect
-    .poll(() => barDisabledCount(page), { timeout, message: `action bar never switched off after "${clicked ?? 'nothing'}"` })
+    .poll(() => barDisabledCount(page), {
+      timeout,
+      intervals: [100],
+      message: `action bar never switched off after "${clicked ?? 'nothing'}"`,
+    })
     .toBeGreaterThan(before);
   return clicked ?? 'timed out';
 }

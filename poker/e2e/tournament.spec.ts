@@ -42,7 +42,7 @@ async function nextTurnOrEnd(pages: Page[], host: Page): Promise<number> {
         }
         return result;
       },
-      { timeout: 60_000, intervals: [100, 200, 250], message: 'nobody got a turn and the game did not end' },
+      { timeout: 60_000, intervals: [100], message: 'nobody got a turn and the game did not end' },
     )
     .toBeGreaterThanOrEqual(-1);
   return result;
