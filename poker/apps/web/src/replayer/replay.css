@@ -1,0 +1,173 @@
+/* Hand replayer (W13). */
+
+.replay-page {
+  min-width: 0;
+  max-width: 1280px;
+}
+
+.replay-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.replay-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.replay-title h1 {
+  margin: 0;
+}
+
+.replay-header p {
+  margin: 0;
+}
+
+.replay-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: var(--space-3);
+  align-items: start;
+  min-width: 0;
+}
+
+.replay-stage {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.replay-stage .table3d {
+  height: auto;
+  min-height: 0;
+}
+
+.replay-stage .table3d-canvas {
+  position: relative !important;
+  inset: auto;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+/* Without WebGL there is no canvas: keep the same footprint. */
+.replay-stage .table3d[data-webgl="false"]::before {
+  content: "";
+  display: block;
+  aspect-ratio: 16 / 9;
+}
+
+.replay-side {
+  min-width: 0;
+}
+
+.replay-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.replay-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.replay-buttons .btn {
+  flex: 1 1 auto;
+}
+
+.replay-play {
+  min-width: 5.5em;
+}
+
+.replay-position {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.replay-position input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--felt-strong);
+}
+
+.replay-position span {
+  white-space: nowrap;
+}
+
+.replay-speed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.replay-speed select {
+  width: auto;
+}
+
+.replay-actions-card h2 {
+  margin-top: 0;
+}
+
+.replay-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.replay-action-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.replay-action-button:hover,
+.replay-action-button:focus-visible {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.replay-action[aria-current="step"] .replay-action-button {
+  color: var(--text);
+  background: var(--felt-tint);
+  border-left-color: var(--felt-strong);
+}
+
+.replay-action-good .replay-action-button {
+  color: var(--felt-strong);
+}
+
+.replay-action-bad .replay-action-button {
+  color: var(--red);
+}
+
+@media (max-width: 900px) {
+  .replay-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .replay-actions {
+    max-height: 240px;
+  }
+}
