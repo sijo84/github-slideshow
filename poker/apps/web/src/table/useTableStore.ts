@@ -44,7 +44,17 @@ import { createProofBook, proofVerdict, recordHandEvent, recordProof, type Proof
 /** Proof books kept for hands whose steps may still be playing. */
 const BOOKS_KEPT = 4;
 
-export function createTableStore(): StoreApi<TableState> {
+/** Options of `createTableStore` (W13 addition; every option defaults to the live behaviour). */
+export interface TableStoreOptions {
+  /**
+   * Judge each hand's card proofs at `handEnd` (default true). The replayer passes false: hand history carries
+   * no card proofs, so the verdict would be meaningless there (the whole-game check is "Verify whole game").
+   */
+  verifyCards?: boolean;
+}
+
+export function createTableStore(options: TableStoreOptions = {}): StoreApi<TableState> {
+  const verifyCards = options.verifyCards ?? true;
   let nextStepId = 1;
   let nextLogId = 1;
   let pendingClock: TableClock | null = null;
@@ -80,6 +90,7 @@ export function createTableStore(): StoreApi<TableState> {
   const ctx: StepContext = {
     logId: () => nextLogId++,
     verdict: (handId) => {
+      if (!verifyCards) return null;
       const book = handId === null ? undefined : books.get(handId);
       return book ? proofVerdict(book) : null;
     },

@@ -68,7 +68,12 @@ test('three players go all in every hand until the tournament ends; results and 
   for (let i = 0; i < players.length; i++) await sitDownFixedStack(players[i]!.page, seats[i]!, players[i]!.name);
   for (const page of pages) {
     for (let i = 0; i < players.length; i++) {
-      await expect(page.getByTestId(`stack-${seats[i]}`)).toHaveText(/\$1,500/);
+      try {
+        await expect(page.getByTestId(`stack-${seats[i]}`)).toHaveText(/\$1,500/);
+      } catch (e) {
+        for (const pg of pages) console.log('DIAG', players[pages.indexOf(pg)]!.name, await pg.locator('[data-testid^="stack-"]').allTextContents(), await pg.locator('[data-testid^="seat-"]').evaluateAll((els) => els.map((el) => el.outerHTML.slice(0, 300))));
+        throw e;
+      }
     }
   }
 
