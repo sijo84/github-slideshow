@@ -61,6 +61,15 @@
   aspect-ratio: 16 / 9;
 }
 
+/* A narrow stage is taller for its width, as on the live table page (table.css: 4:3 at 600 px and below), so the
+   viewer's hole cards under their seat stay inside it. Keyed to the table's own width (table3d.css container). */
+@container table3d (max-width: 600px) {
+  .replay-stage .table3d-canvas,
+  .replay-stage .table3d[data-webgl="false"]::before {
+    aspect-ratio: 4 / 3;
+  }
+}
+
 .replay-side {
   min-width: 0;
 }

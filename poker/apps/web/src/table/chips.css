@@ -50,8 +50,9 @@
   line-height: 1.2;
 }
 
-/* Phones: the table is about a third of its desktop size, so the pot labels shrink to fit POT_SPACING. */
-@media (max-width: 600px) {
+/* Small tables (phones, the replayer's stage): the table is a fraction of its desktop size, so the pot labels
+   shrink to fit POT_SPACING. Keyed to the table's own width (table3d.css), not the viewport's. */
+@container table3d (max-width: 600px) {
   .chip-label--pot {
     padding: 0 4px;
     font-size: 11px;

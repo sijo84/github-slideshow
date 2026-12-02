@@ -18,9 +18,16 @@
  * layout effect runs, is cleaned up and runs again on mount. So each `<Html>` logged "Attempted to synchronously
  * unmount a root while React was already rendering", and the deferred unmount of the first root raced the second
  * root on the same element, sometimes leaving one HUD empty and missing from the DOM. The same happens when its
- * mount target changes (r3f sets `events.connected` after the first commit). Here every mount gets a fresh
- * container element and its own root, and the old root is unmounted after the commit (`setTimeout`), so no two
- * roots share an element and nothing unmounts during a render.
+ * mount target changes (r3f sets `events.connected` after the first commit).
+ *
+ * **One root for the anchor's whole life.** Here each DomAnchor creates one container element and one root, the
+ * first time it has a target. When the target or z-index changes the same element is moved or restyled; the root
+ * stays. The root is unmounted only after the anchor itself unmounts, a task later (`setTimeout`), so nothing
+ * unmounts during a render; a StrictMode re-run of the effect in between cancels that and keeps the root.
+ * (W9-fix: an earlier version made a fresh root per target and unmounted the old one a task later. For that task
+ * both roots rendered the children, so a store update landing then ran their effects twice: two `SeatHudView`s of
+ * one seat both started the tween `stack:<seat>`, the discarded copy's tween replaced the visible one's, and the
+ * visible stack stayed stale. Never let two copies of the children be mounted at once.)
  *
  * Example:
  *   <group position={pos}>
@@ -105,7 +112,8 @@ export function DomAnchor({
     connected instanceof HTMLElement ? connected : canvasParent instanceof HTMLElement ? canvasParent : null;
   const contexts = useTableContexts();
   const group = useRef<Group>(null);
-  const holder = useRef<{ el: HTMLDivElement; root: Root } | null>(null);
+  /** The anchor's one container element and root; `dispose` is the pending unmount after a cleanup. */
+  const holder = useRef<{ el: HTMLDivElement; root: Root; dispose: ReturnType<typeof setTimeout> | null } | null>(null);
   const last = useRef({ x: NaN, y: NaN, hidden: false });
   const sizeRef = useRef({ width, height });
   sizeRef.current = { width, height };
@@ -127,20 +135,33 @@ export function DomAnchor({
     last.current = { x, y, hidden };
   }, [camera]);
 
-  // One fresh container + root per mount; the old root is unmounted after the commit, never during it.
+  // One container + root for the anchor's life: a new target or z-index moves or restyles the same element. The
+  // cleanup detaches the element and schedules the unmount a task later (never during a commit); a re-run of this
+  // effect before then (new target, StrictMode) cancels it, so two copies of the children never coexist.
   useLayoutEffect(() => {
     if (!target) return;
-    const el = document.createElement('div');
-    el.style.cssText = `position:absolute;top:0;left:0;transform-origin:0 0;z-index:${zIndex};`;
-    target.appendChild(el);
-    const root = createRoot(el);
-    holder.current = { el, root };
+    let h = holder.current;
+    if (h === null) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:absolute;top:0;left:0;transform-origin:0 0;';
+      h = { el, root: createRoot(el), dispose: null };
+      holder.current = h;
+    } else if (h.dispose !== null) {
+      clearTimeout(h.dispose);
+      h.dispose = null;
+    }
+    const mine = h;
+    mine.el.style.zIndex = String(zIndex);
+    mine.el.style.display = 'block';
+    target.appendChild(mine.el);
     last.current = { x: NaN, y: NaN, hidden: false };
     place();
     return () => {
-      if (holder.current?.root === root) holder.current = null;
-      el.remove();
-      setTimeout(() => root.unmount(), 0);
+      mine.el.remove();
+      mine.dispose = setTimeout(() => {
+        if (holder.current === mine) holder.current = null;
+        mine.root.unmount();
+      }, 0);
     };
   }, [target, zIndex, place]);
 

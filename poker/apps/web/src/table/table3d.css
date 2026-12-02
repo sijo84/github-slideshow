@@ -1,7 +1,12 @@
 /* Table3D (W5): canvas fills the root; the overlay sits above it and lets pointer events through except on
    its own controls. */
 
+/* The root is a size container (W9-fix): the seat HUD, bet and pot labels size from the table's own width
+   (`cqw`, `@container table3d`), not the viewport, so a table drawn in part of the page (the hand replayer)
+   gets HUDs in proportion to it. On the live table page the stage is about 889 px wide at 1280×800 and the full
+   width at 390 px, where these rules give the same sizes as the old viewport ones. */
 .table3d {
+  container: table3d / inline-size;
   position: relative;
   width: 100%;
   height: 100%;

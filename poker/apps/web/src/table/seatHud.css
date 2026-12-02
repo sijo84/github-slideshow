@@ -1,8 +1,10 @@
-/* Seat HUD (W8). Sizes are clamped to the viewport so nine seats fit side by side at 390 px wide. */
+/* Seat HUD (W8). Sizes are clamped to the table's own width (the `table3d` container, table3d.css; W9-fix) so nine
+   seats fit side by side on a 390 px wide table, and a smaller table (the replayer) gets smaller boxes.
+   14cqw / 6cqw / 1.5cqw reach the 120 / 52 / 13 px caps on the live desktop stage (about 889 px wide). */
 
 .seat-hud {
-  --seat-w: clamp(66px, 18vw, 120px);
-  --avatar: clamp(30px, 8.5vw, 52px);
+  --seat-w: clamp(66px, 14cqw, 120px);
+  --avatar: clamp(30px, 6cqw, 52px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -15,7 +17,7 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   color: var(--text);
   font-family: var(--font);
-  font-size: clamp(10px, 2.8vw, 13px);
+  font-size: clamp(10px, 1.5cqw, 13px);
   line-height: 1.25;
   text-align: center;
   transform-origin: 50% 50%;
@@ -259,9 +261,10 @@
   user-select: none;
 }
 
-/* Phones: a compact two-line card (avatar on the left, name over stack on the right, ~30px tall) so nine seats
-   around a 390px-wide table do not overlap. Status chips and the equity badge hang just below the card. */
-@media (max-width: 480px) {
+/* Narrow tables (phones): a compact two-line card (avatar on the left, name over stack on the right, ~30px tall)
+   so nine seats around a 390px-wide table do not overlap. Status chips and the equity badge hang just below the
+   card. Keyed to the table's width, not the viewport's. */
+@container table3d (max-width: 480px) {
   .seat-hud {
     --seat-w: 72px;
     --avatar: 24px;
