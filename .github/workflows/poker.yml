@@ -1,0 +1,103 @@
+name: poker
+
+on:
+  push:
+    paths:
+      - 'poker/**'
+      - '.github/workflows/poker.yml'
+  pull_request:
+    paths:
+      - 'poker/**'
+      - '.github/workflows/poker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: lint, typecheck, test, e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: poker
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Superuser for setup only; the app connects as the non-superuser role `poker` (created below).
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      CI: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: poker/.nvmrc
+          cache: npm
+          cache-dependency-path: poker/package-lock.json
+
+      # Mirrors PLAN.md "How to run it" step 3: role `poker` (password `poker`, createdb) owns
+      # poker_dev, poker_test and poker_e2e. Ownership matters: server tests create/drop their own
+      # schemas in poker_test, and e2e/reset-db.ts drops and recreates schema `public` in poker_e2e.
+      # No pgcrypto (F12): gen_random_uuid() is built into PG16 and no migration creates an extension.
+      - name: Create database role and databases
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres -c "create role poker login password 'poker' createdb"
+          for db in poker_dev poker_test poker_e2e; do
+            psql -v ON_ERROR_STOP=1 -d postgres -c "create database $db owner poker"
+          done
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit and integration tests
+        run: npx vitest run
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: npm run e2e
+
+      # reporter is 'list' (no HTML report); Playwright writes failure output to the default outputDir.
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: poker/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
