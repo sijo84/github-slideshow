@@ -1,0 +1,94 @@
+/* Stats page (W16). Uses theme.css tokens; no horizontal scroll at 390 px. */
+
+.stats-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stats-title {
+  min-width: 0;
+}
+.stats-title h1 {
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.stats-title p {
+  margin: 0;
+}
+
+.stats-avatar {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--border-strong);
+  background: var(--surface-2);
+}
+.stats-avatar-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  font-weight: 650;
+  color: var(--text);
+  background: var(--felt-deep);
+}
+
+.stats-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-3);
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.stat-label {
+  overflow-wrap: anywhere;
+}
+
+.stat-value {
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stat-up {
+  color: var(--felt-strong);
+}
+.stat-down {
+  color: var(--red);
+}
+
+.stat-explain {
+  margin-top: var(--space-1);
+}
+.stat-explain summary {
+  cursor: pointer;
+  color: #7fd4a8;
+  font-size: 0.875rem;
+  width: fit-content;
+  border-radius: var(--radius-sm);
+}
+.stat-explain p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+}
+
+.stats .alert p {
+  margin: 0;
+}
+.stats .alert p + p {
+  margin-top: var(--space-1);
+}

@@ -1,0 +1,83 @@
+/* W15: wallet, settlement and results pages. */
+
+.money-header {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.money-header h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wallet-balance {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.money-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.money-list > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.money-list > li:first-child {
+  border-top: 0;
+}
+
+.money-list .money-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.money-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.money-pos {
+  color: var(--felt-strong);
+}
+
+.money-neg {
+  color: var(--red);
+}
+
+.money-list .result-place {
+  font-weight: 700;
+  min-width: 2.5em;
+}
+
+.money-list .result-main {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settlement-table td:last-child,
+.settlement-table th:last-child {
+  text-align: right;
+}
+
+.settlement-copy-fallback {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--font-mono);
+}

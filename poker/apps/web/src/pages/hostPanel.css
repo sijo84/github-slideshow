@@ -1,0 +1,93 @@
+/* Host panel (W14): lives in a narrow slide-over (~420px; full width on phones). No horizontal scrolling. */
+.host-panel-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.host-panel-body .settings-grid {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+
+.host-section {
+  min-width: 0;
+  padding-bottom: var(--space-3, 16px);
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+}
+
+.host-section:last-child {
+  border-bottom: 0;
+}
+
+.host-section > h3 {
+  margin: 0;
+}
+
+.host-section p {
+  margin: 0;
+}
+
+.host-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.host-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.host-name {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.host-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  border-radius: 8px;
+  background: var(--surface-2, transparent);
+}
+
+.host-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.host-grant select,
+.host-grant input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+@media (max-width: 360px) {
+  .host-grant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.host-flag {
+  padding: 8px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.host-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}

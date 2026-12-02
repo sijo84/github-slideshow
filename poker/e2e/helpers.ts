@@ -450,3 +450,114 @@ export function formatViolations(violations: TraceViolation[], max = 15, samples
 export function traceSeries(samples: TraceSample[]): Set<string> {
   return new Set(samples.map((s) => s.id));
 }
+
+// ---------------------------------------------------------------------------
+// History and tournament specs (W-E2E-3; additive)
+// ---------------------------------------------------------------------------
+
+/**
+ * A three-player sit-and-go: 6 seats, starting stack (= buy-in) 1,500, levels of 2 minutes, payouts 65/35,
+ * no rebuys, `turnSeconds: 5` (the minimum outside NODE_ENV=test), no auto-start.
+ */
+export function tournamentSettings(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    kind: 'tournament',
+    maxSeats: 6,
+    levels: [
+      { level: 1, smallBlind: 10, bigBlind: 20, ante: 0, anteKind: 'none', durationMinutes: 2 },
+      { level: 2, smallBlind: 20, bigBlind: 40, ante: 0, anteKind: 'none', durationMinutes: 2 },
+      { level: 3, smallBlind: 40, bigBlind: 80, ante: 0, anteKind: 'none', durationMinutes: 2 },
+      { level: 4, smallBlind: 75, bigBlind: 150, ante: 0, anteKind: 'none', durationMinutes: 2 },
+    ],
+    minBuyIn: 1500,
+    maxBuyIn: 1500,
+    startingStack: 1500,
+    turnSeconds: 5,
+    timeBankSeconds: 0,
+    timeBankTopUpSeconds: 0,
+    rebuys: { allowed: false, untilLevel: 0 },
+    payouts: [65, 35],
+    seatApproval: false,
+    autoStart: false,
+    showAllInEquity: true,
+    ...overrides,
+  };
+}
+
+/**
+ * Like `createCashGame`, but with the complete `settings` object as given (nothing merged in). Creates the game
+ * starting now, invites `invitees` and opens the table. Returns the game id.
+ */
+export async function createGameWithSettings(
+  host: Player,
+  opts: { name: string; invitees: Player[]; settings: Record<string, unknown> },
+): Promise<string> {
+  const game = (await apiPost(
+    host.request,
+    '/api/games',
+    { name: opts.name, startsAt: new Date().toISOString(), settings: opts.settings },
+    [201],
+    `create game ${opts.name}`,
+  )) as { id: string };
+  if (opts.invitees.length > 0) {
+    await apiPost(host.request, `/api/games/${game.id}/invites`, { userIds: opts.invitees.map((p) => p.id) }, [200], 'invite players');
+  }
+  const opened = (await apiPost(host.request, `/api/games/${game.id}/open`, {}, [200], 'open table')) as { status: string };
+  expect(opened.status).toBe('open');
+  return game.id;
+}
+
+/** Sits down at a tournament table: the dialog shows the fixed starting stack and has no "Buy-in" field. */
+export async function sitDownFixedStack(page: Page, seat: number, name?: string): Promise<void> {
+  await page.getByRole('button', { name: `Sit at seat ${seat + 1}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sit down' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Starting stack');
+  await dialog.getByRole('button', { name: 'Sit down', exact: true }).click();
+  const hud = page.getByTestId(`seat-${seat}`);
+  await expect(hud).toHaveAttribute('data-me', 'true');
+  if (name) await expect(hud).toContainText(name);
+}
+
+/**
+ * If the page's action bar is enabled now, moves all in: the "All-in" preset (when betting is possible) and then
+ * the `All-in $<n>` button; otherwise calls (a call that covers the stack reads `All-in $<n>`) or checks.
+ * Waits until the bar switched off (the action was taken, or the turn timed out). Returns the button clicked,
+ * or null when the bar was not enabled.
+ */
+export async function goAllInIfMyTurn(page: Page, timeout = 15_000): Promise<string | null> {
+  const bar = enabledActionBar(page);
+  if ((await bar.count()) === 0) return null;
+  const before = await barDisabledCount(page);
+  let clicked: string | null = null;
+  try {
+    const preset = bar.getByRole('button', { name: 'All-in', exact: true });
+    if ((await preset.count()) > 0 && (await preset.isEnabled())) {
+      await preset.click({ timeout: 2_000 });
+    }
+    for (const n of [/^All-in \$/, /^Call \$/, /^Check$/]) {
+      const button = bar.getByRole('button', { name: n });
+      if ((await button.count()) > 0 && (await button.first().isEnabled())) {
+        clicked = (await button.first().textContent())?.trim() ?? String(n);
+        await button.first().click({ timeout: 2_000 });
+        break;
+      }
+    }
+  } catch (e) {
+    // The bar can switch off under us (the turn timed out, or the hand moved on); that is checked below.
+    if ((await enabledActionBar(page).count()) > 0) throw e;
+  }
+  await expect
+    .poll(() => barDisabledCount(page), { timeout, message: `action bar never switched off after "${clicked ?? 'nothing'}"` })
+    .toBeGreaterThan(before);
+  return clicked ?? 'timed out';
+}
+
+/** Parses signed play dollars: `+$1,425` → 1425, `−$1,500` / `-$1,500` → −1500, `$0` → 0. */
+export function parseSignedMoney(text: string | null): number {
+  const t = text ?? '';
+  const m = /([-−–+]?)\s*\$\s*([\d,]+)/.exec(t);
+  if (!m) throw new Error(`not a signed amount: ${JSON.stringify(text)}`);
+  const n = Number(m[2]!.replace(/,/g, ''));
+  return m[1] === '-' || m[1] === '−' || m[1] === '–' ? -n : n;
+}
