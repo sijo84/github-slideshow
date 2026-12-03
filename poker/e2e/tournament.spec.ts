@@ -49,6 +49,9 @@ async function nextTurnOrEnd(pages: Page[], host: Page): Promise<number> {
 }
 
 test('three players go all in every hand until the tournament ends; results and settlement add up', async ({ browser }) => {
+  // Measured (CI-fix, 3–6 all-in actions depending on the cards): about 18 s locally; under CDP CPU throttling ×6
+  // 23–42 s, ×10 41 s. Before the fix (the table canvas redrew the whole WebGL scene on every frame of every turn,
+  // kept awake by the turn ring's pulse) the ×6 run did not finish in 1,200 s, hence the CI timeout.
   test.setTimeout(360_000);
   const stamp = Date.now() % 100_000;
   const [ana, ben, cleo] = await createPlayers(browser, [`Ana ${stamp}`, `Ben ${stamp}`, `Cleo ${stamp}`]);

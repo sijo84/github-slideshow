@@ -180,6 +180,8 @@ export function __resetForTests(): void {
   testRaf = testCaf = null;
   testNow = null;
   lastReportedCount = 0;
+  membership = 0;
+  lastReportedMembership = 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -224,6 +226,9 @@ const mounts = new Map<string, number>();
 const listeners = new Set<(n: number) => void>();
 let rafHandle: number | null = null;
 let lastReportedCount = 0;
+/** Bumped whenever an id joins or leaves `active` (not when a tween is replaced under the same id). */
+let membership = 0;
+let lastReportedMembership = 0;
 
 function toArr(v: TweenValue): number[] {
   return typeof v === 'number' ? [v] : [v[0], v[1], v[2]];
@@ -234,9 +239,12 @@ function fromArr(a: number[], scalar: boolean): TweenValue {
 }
 
 function notifyActivity(): void {
+  // Listeners hear about every change of which ids run, not only of how many: one that counts a subset (the
+  // table's frameloop counts the tweens that move the 3D scene) must not miss a tween ending while another starts.
   const n = active.size;
-  if (n === lastReportedCount) return;
+  if (n === lastReportedCount && membership === lastReportedMembership) return;
   lastReportedCount = n;
+  lastReportedMembership = membership;
   for (const l of [...listeners]) {
     try {
       l(n);
@@ -254,10 +262,13 @@ function ensureLoop(): void {
   if (rafHandle === null && needsLoop()) rafHandle = raf(frame);
 }
 
-function finish(e: Entry, natural: boolean): void {
+function finish(e: Entry, natural: boolean, replaced = false): void {
   if (e.finished) return;
   e.finished = true;
-  if (active.get(e.id) === e) active.delete(e.id);
+  if (active.get(e.id) === e) {
+    active.delete(e.id);
+    if (!replaced) membership++;
+  }
   if (natural && e.onDone) {
     try {
       e.onDone();
@@ -338,7 +349,7 @@ export function tween<T extends TweenValue>(opts: TweenOptions<T>): TweenHandle 
   let from = toArr(opts.from);
   if (prev) {
     if (prev.scalar === scalar) from = prev.current.slice();
-    finish(prev, false);
+    finish(prev, false, true);
   }
   const scale = prefersReducedMotion() ? REDUCED_MOTION_SCALE : 1;
   let resolve!: () => void;
@@ -358,6 +369,7 @@ export function tween<T extends TweenValue>(opts: TweenOptions<T>): TweenHandle 
     resolve,
     finished: false,
   };
+  if (!prev) membership++; // a replacement keeps the id in the set
   active.set(opts.id, entry);
   notifyActivity();
   ensureLoop();
@@ -393,7 +405,8 @@ export function activeTweenCount(filter?: (id: string) => boolean): number {
   return n;
 }
 
-/** Listener gets the active tween count whenever it changes. Returns an unsubscribe function. */
+/** Listener gets the active tween count whenever the set of running tween ids changes (its size, or which ids
+ *  it holds; replacing a tween under the same id is no change). Returns an unsubscribe function. */
 export function onTweenActivity(listener: (active: number) => void): () => void {
   listeners.add(listener);
   return () => {

@@ -176,8 +176,10 @@ test('three players play a hand', async ({ browser }) => {
 
   // The test outlasts the start of the next hand: every page shows its two blinds (`bet-<seat>` labels exist only
   // once a `chips:bet:<seat>` entity is on display). The blinds re-create `chips:bet:<seat>` ids that the first
-  // hand already swept into the pot, so the trace check below also covers a second entity under the same id.
-  // (A slow CI runner always got this far before the trace was read; a fast machine did not.)
+  // hand already swept into the pot: each new mount is a new object with its own trace series
+  // (`obj:chips:bet:<seat>@<n>`, see anim/tween.ts), and the check below asserts such a series exists, so the
+  // strict trace check always covers a re-created entity. (A slow CI runner always got this far before the trace
+  // was read; a fast machine did not, which is why CI alone saw the old one-series-per-id jump.)
   for (const page of pages) {
     await expect(page.locator('[data-testid^="bet-"]'), 'the next hand never showed its blinds').toHaveCount(2, { timeout: HAND_TIMEOUT });
   }
@@ -203,6 +205,9 @@ test('three players play a hand', async ({ browser }) => {
     if (page === ana.page) wanted.push('obj:panel:host');
     for (const prefix of wanted) {
       if (!ids.some((id) => id.startsWith(prefix))) traceProblems.push(`${player.name}: no ${prefix}* series in the trace`);
+    }
+    if (!ids.some((id) => /^obj:chips:bet:\d+@\d+$/.test(id))) {
+      traceProblems.push(`${player.name}: no re-created bet chips (obj:chips:bet:<seat>@<n>) in the trace`);
     }
   }
   expect(traceProblems, traceProblems.join('\n\n')).toEqual([]);

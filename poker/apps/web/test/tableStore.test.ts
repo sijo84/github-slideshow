@@ -548,6 +548,32 @@ describe('playing the queue', () => {
 });
 
 describe('entities', () => {
+  it('blinds fly in from the seat like any bet, then sit in place as chips:bet:<seat> (CI-fix)', () => {
+    // The next hand's blinds re-create `chips:bet:<seat>` ids an earlier collect removed. The re-created entity
+    // appears with no spawn, exactly where its incoming chips landed: a new object, not a jump (anim/tween.ts
+    // gives each mount its own trace series).
+    const store = freshStore();
+    feed(store, hand1().sent);
+    let head = store.getState().queue[0]!;
+    while (head.kind !== 'bet') {
+      store.getState().begin(head.id);
+      store.getState().consume(head.id);
+      head = store.getState().queue[0]!;
+    }
+    store.getState().begin(head.id);
+    const inc = store.getState().chips.filter((c) => c.id.startsWith('chips:inc:'));
+    expect(inc.map((c) => [c.spawnFrom, c.place, c.amount])).toEqual([
+      [{ at: 'seat', seat: 1 }, { at: 'bet', seat: 1 }, 5],
+      [{ at: 'seat', seat: 2 }, { at: 'bet', seat: 2 }, 10],
+    ]);
+    expect(store.getState().chips.some((c) => c.id.startsWith('chips:bet:'))).toBe(false);
+    store.getState().consume(head.id);
+    expect(store.getState().chips).toEqual([
+      { id: 'chips:bet:1', amount: 5, place: { at: 'bet', seat: 1 }, order: 0 },
+      { id: 'chips:bet:2', amount: 10, place: { at: 'bet', seat: 2 }, order: 0 },
+    ]);
+  });
+
   it('cards spawn from the deck in deal order, mine face up; fold sends them to the muck; newHand clears the hand', () => {
     const store = freshStore();
     const h1 = hand1();

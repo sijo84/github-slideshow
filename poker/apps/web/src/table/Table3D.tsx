@@ -89,22 +89,30 @@ export function tweenDrawsScene(id: string): boolean {
   return !(id.startsWith('step:') || id.startsWith('turn-pulse:') || /^replay:[^:]*:(gap$|step:)/.test(id));
 }
 
+/** Calls `draw(true)` now and whenever the running tweens change while any of them moves the scene, `draw(false)`
+ *  when none does (pure tween-module logic, unit-tested without a Canvas). Returns an unsubscribe function. */
+export function watchSceneTweens(draw: (always: boolean) => void): () => void {
+  const apply = () => draw(activeTweenCount(tweenDrawsScene) > 0);
+  apply();
+  return onTweenActivity(apply);
+}
+
 /** Keeps the canvas drawing while tweens that move the scene run. */
 function TweenFrameloop() {
   const setFrameloop = useThree((s) => s.setFrameloop);
   const invalidate = useThree((s) => s.invalidate);
-  useEffect(() => {
-    const apply = () => {
-      if (activeTweenCount(tweenDrawsScene) > 0) {
-        setFrameloop('always');
-      } else {
-        setFrameloop('demand');
-        invalidate(); // draw the final resting frame
-      }
-    };
-    apply();
-    return onTweenActivity(apply);
-  }, [setFrameloop, invalidate]);
+  useEffect(
+    () =>
+      watchSceneTweens((always) => {
+        if (always) {
+          setFrameloop('always');
+        } else {
+          setFrameloop('demand');
+          invalidate(); // draw the final resting frame
+        }
+      }),
+    [setFrameloop, invalidate],
+  );
   return null;
 }
 

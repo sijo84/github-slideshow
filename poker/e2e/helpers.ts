@@ -525,10 +525,11 @@ export async function sitDownFixedStack(page: Page, seat: number, name?: string)
  * Waits until the bar switched off (the action was taken, or the turn timed out). Returns the button clicked,
  * or null when the bar was not enabled.
  *
- * Speed matters here: the server's turn clock (`turnSeconds: 5` in the tournament) starts when it sends the turn,
- * and the page shows the turn only after it has animated the steps before it (blinds and deal, ~1.5 s), so a
- * slow helper loses the turn to the timeout (an automatic fold), and every lost all-in makes the game longer.
- * So the enabled buttons are read in one round trip, and the switch-off is polled every 100 ms.
+ * Kept lean because the server's turn clock (`turnSeconds: 5` in the tournament) starts when it sends the turn,
+ * while the page shows the turn only after animating the steps before it, so time spent here eats into the
+ * turn: the enabled buttons are read in one round trip, and the switch-off is polled every 100 ms. (The CI
+ * timeout itself came from the table canvas redrawing every frame during every turn, see `Table3D.tsx`; this
+ * helper alone, unchanged, finishes the throttled run in the same time once that is fixed.)
  */
 export async function goAllInIfMyTurn(page: Page, timeout = 15_000): Promise<string | null> {
   const bar = enabledActionBar(page);
